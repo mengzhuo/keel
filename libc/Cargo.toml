@@ -6,7 +6,10 @@ edition = "2021"
 description = "A Rust no_std musl-compatible libc implementation"
 license = "BSD-3-Clause"
 repository = "https://github.com/mengzhuo/keel"
+homepage = "https://github.com/mengzhuo/keel"
 readme = "README.md"
+keywords = ["libc", "musl", "no-std", "linux", "elf"]
+categories = ["no-std", "os"]
 
 [lib]
 name = "c"

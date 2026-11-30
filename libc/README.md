@@ -1,5 +1,9 @@
 # keel-libc
 
+[![CI](https://github.com/mengzhuo/keel/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/mengzhuo/keel/actions/workflows/ci.yml)
+[![crates.io](https://img.shields.io/crates/v/keel-libc.svg)](https://crates.io/crates/keel-libc)
+[![license](https://img.shields.io/badge/license-BSD--3--Clause-blue.svg)](../LICENSE)
+
 A `no_std` Rust implementation of musl-compatible libc. Produces `libc.so` and `libc.a` for running unmodified musl-linked ELF binaries.
 
 ## Usage

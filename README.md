@@ -20,6 +20,27 @@ powerpc64le and loongarch64, and provides `libc.a` for static linking.
 `keel` is the standalone mapper for static PIE and static ELF binaries;
 dynamic binaries use `libc.so` as their interpreter.
 
+## Quick start
+
+Build the loader and libc, then link a program against keel's `libc.so` and
+run it with the build directory as the runtime library path:
+
+```bash
+cargo build --workspace
+musl-gcc -fPIE -pie -I include \
+    -Wl,--dynamic-linker="$PWD/target/debug/libc.so" \
+    -L target/debug -Wl,--allow-shlib-undefined \
+    hello.c -lc -o hello
+LD_LIBRARY_PATH=target/debug ./hello
+```
+
+Static PIE and static ELF binaries can be launched through the standalone
+mapper:
+
+```bash
+./target/debug/keel ./hello-static
+```
+
 ## Status
 
 keel is experimental (`0.1.x`), not a production-ready drop-in replacement

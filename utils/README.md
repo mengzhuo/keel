@@ -1,5 +1,9 @@
 # keel-utils
 
+[![CI](https://github.com/mengzhuo/keel/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/mengzhuo/keel/actions/workflows/ci.yml)
+[![crates.io](https://img.shields.io/crates/v/keel-utils.svg)](https://crates.io/crates/keel-utils)
+[![license](https://img.shields.io/badge/license-BSD--3--Clause-blue.svg)](../LICENSE)
+
 Rust replacements for the utilities shipped in Alpine's `musl-utils`
 package. The package installs one multicall binary, `/usr/bin/keel-utils`,
 and symlinks for the individual commands:

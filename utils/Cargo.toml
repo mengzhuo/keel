@@ -6,7 +6,10 @@ edition = "2021"
 description = "Rust implementations of the musl-utils commands for keel"
 license = "BSD-3-Clause"
 repository = "https://github.com/mengzhuo/keel"
+homepage = "https://github.com/mengzhuo/keel"
 readme = "README.md"
+keywords = ["musl", "libc", "getconf", "ldd", "utilities"]
+categories = ["command-line-utilities", "os"]
 
 [[bin]]
 name = "keel-utils"
