@@ -785,10 +785,7 @@ pub unsafe extern "C" fn getnameinfo(
     servlen: u32,
     flags: c_int,
 ) -> c_int {
-    name_lock();
-    let r = getnameinfo_locked(sa, salen, host, hostlen, serv, servlen, flags);
-    name_unlock();
-    r
+    getnameinfo_locked(sa, salen, host, hostlen, serv, servlen, flags)
 }
 
 unsafe fn getnameinfo_locked(
@@ -824,6 +821,7 @@ unsafe fn getnameinfo_locked(
         let mut buf = [0 as c_char; 300];
         let mut have = false;
         if flags & NI_NUMERICHOST_V == 0 {
+            name_lock();
             have = hosts_lookup_addr(addr.as_ptr(), family);
             if have {
                 let l = crate::strlen(HOST_NAME.as_ptr());
@@ -831,6 +829,7 @@ unsafe fn getnameinfo_locked(
                 core::ptr::copy_nonoverlapping(HOST_NAME.as_ptr(), buf.as_mut_ptr(), l);
                 buf[l] = 0;
             }
+            name_unlock();
             if !have {
                 let mut ptr = [0 as c_char; 80];
                 let ok = if family == AF_INET {
@@ -947,6 +946,7 @@ unsafe fn getnameinfo_locked(
         if flags & NI_NUMERICSERV_V == 0 {
             let proto = if flags & NI_DGRAM_V != 0 { b"udp\0" } else { b"tcp\0" };
             let port_net = (port as u16).to_be() as c_int;
+            name_lock();
             let se = getservbyport(port_net, proto.as_ptr() as *const c_char);
             if !se.is_null() {
                 let l = crate::strlen((*se).s_name);
@@ -955,6 +955,7 @@ unsafe fn getnameinfo_locked(
                     have = true;
                 }
             }
+            name_unlock();
         }
         if !have {
             nd_itoa(port as u32, buf.as_mut_ptr());
@@ -1041,10 +1042,7 @@ pub unsafe extern "C" fn getaddrinfo(
     hints: *const AddrInfo,
     res: *mut *mut AddrInfo,
 ) -> c_int {
-    name_lock();
-    let r = getaddrinfo_locked(node, service, hints, res);
-    name_unlock();
-    r
+    getaddrinfo_locked(node, service, hints, res)
 }
 
 unsafe fn getaddrinfo_locked(
@@ -1132,7 +1130,10 @@ unsafe fn getaddrinfo_locked(
 
     let mut port: u16 = 0;
     let mut proto_from_service = 0;
-    if !nd_parse_service(service, socktype, protocol, &mut port, &mut proto_from_service) {
+    name_lock();
+    let service_ok = nd_parse_service(service, socktype, protocol, &mut port, &mut proto_from_service);
+    name_unlock();
+    if !service_ok {
         return EAI_SERVICE_V;
     }
 
@@ -1227,36 +1228,52 @@ unsafe fn getaddrinfo_locked(
         }
         if !numeric {
             let mut got = false;
-            // Prefer /etc/hosts, then DNS.
-            if hosts_lookup_name(node) {
-                let l = core::cmp::min(crate::strlen(HOST_ENT.h_name), canon.len() - 1);
-                core::ptr::copy_nonoverlapping(HOST_ENT.h_name, canon.as_mut_ptr(), l);
+            // /etc/hosts uses static parser buffers, so copy the result while
+            // holding the resolver lock and release it before any DNS work.
+            let mut hosts_name = [0 as c_char; 256];
+            let mut hosts_addr = [0u8; 4];
+            name_lock();
+            let hosts_hit = hosts_lookup_name(node);
+            if hosts_hit {
+                let l = core::cmp::min(crate::strlen(HOST_ENT.h_name), hosts_name.len() - 1);
+                core::ptr::copy_nonoverlapping(HOST_ENT.h_name, hosts_name.as_mut_ptr(), l);
+                hosts_name[l] = 0;
+                core::ptr::copy_nonoverlapping(HOSTS_ADDR.as_ptr(), hosts_addr.as_mut_ptr(), 4);
+            }
+            name_unlock();
+            if hosts_hit {
+                let l = core::cmp::min(crate::strlen(hosts_name.as_ptr()), canon.len() - 1);
+                core::ptr::copy_nonoverlapping(hosts_name.as_ptr(), canon.as_mut_ptr(), l);
                 canon[l] = 0;
                 if family == 0 || family == AF_INET {
-                    core::ptr::copy_nonoverlapping(HOSTS_ADDR.as_ptr(), addrs[count].as_mut_ptr(), 4);
+                    addrs[count][..4].copy_from_slice(&hosts_addr);
                     fams[count] = AF_INET;
                     count += 1;
                     got = true;
-                }
-                // gethostbyname2 may return more than the hosts entry; fall
-                // through for the requested family only when needed.
-                if family == AF_INET6 {
-                    got = false;
                 }
             }
             if !got {
                 let order: [c_int; 2] = if family == AF_INET6 { [AF_INET6, AF_INET] } else { [AF_INET, AF_INET6] };
                 for &f in &order {
                     if family != 0 && family != f { continue; }
-                    let h = gethostbyname2(node, f);
-                    if h.is_null() { continue; }
-                    let n = core::cmp::min((*h).h_length as usize, 16);
-                    core::ptr::copy_nonoverlapping((*h).h_addr_list.read() as *const u8, addrs[count].as_mut_ptr(), n);
+                    let mut haddr = [0u8; 16];
+                    let mut hlen = 0usize;
+                    let mut hname = [0 as c_char; 256];
+                    if !crate::dns_lookup_into(
+                        node,
+                        f,
+                        haddr.as_mut_ptr(),
+                        &mut hlen,
+                        hname.as_mut_ptr(),
+                        hname.len(),
+                    ) {
+                        continue;
+                    }
+                    addrs[count][..hlen].copy_from_slice(&haddr[..hlen]);
                     fams[count] = f;
                     count += 1;
-                    let hl = crate::strlen((*h).h_name);
-                    let l = core::cmp::min(hl, canon.len() - 1);
-                    core::ptr::copy_nonoverlapping((*h).h_name, canon.as_mut_ptr(), l);
+                    let l = core::cmp::min(crate::strlen(hname.as_ptr()), canon.len() - 1);
+                    core::ptr::copy_nonoverlapping(hname.as_ptr(), canon.as_mut_ptr(), l);
                     canon[l] = 0;
                     got = true;
                     if family != 0 { break; }
@@ -1269,15 +1286,21 @@ unsafe fn getaddrinfo_locked(
                 && (flags & AI_ALL_V != 0 || !got)
                 && count < addrs.len()
             {
-                let h = gethostbyname2(node, AF_INET);
-                if !h.is_null() && (*h).h_length >= 4 {
+                let mut haddr = [0u8; 16];
+                let mut hlen = 0usize;
+                let mut hname = [0 as c_char; 256];
+                if crate::dns_lookup_into(
+                    node,
+                    AF_INET,
+                    haddr.as_mut_ptr(),
+                    &mut hlen,
+                    hname.as_mut_ptr(),
+                    hname.len(),
+                ) && hlen >= 4
+                {
                     addrs[count][10] = 0xff;
                     addrs[count][11] = 0xff;
-                    core::ptr::copy_nonoverlapping(
-                        (*h).h_addr_list.read() as *const u8,
-                        addrs[count].as_mut_ptr().add(12),
-                        4,
-                    );
+                    core::ptr::copy_nonoverlapping(haddr.as_ptr(), addrs[count].as_mut_ptr().add(12), 4);
                     fams[count] = AF_INET6;
                     count += 1;
                     got = true;
