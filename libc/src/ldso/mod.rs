@@ -4151,6 +4151,14 @@ unsafe fn register_self(ldso_base: u64) {
     let mut dt_strsz: u64 = 0;
     let mut dt_gnu_hash: u64 = 0;
     let mut dt_hash: u64 = 0;
+    // The interpreter's own constructors normally do not run.  The coverage
+    // build needs them so compiler-rt's profile runtime registers its atexit
+    // writer; keep the fields zero in normal builds to avoid changing order.
+    let mut dt_init: u64 = 0;
+    let mut dt_init_array: u64 = 0;
+    let mut dt_init_array_sz: u64 = 0;
+    let mut dt_init_present = false;
+    let mut dt_init_array_present = false;
     let mut dyns = DynRange::new(dyn_addr, dyn_memsz as usize);
     while let Some((d_tag, d_val)) = dyns.next() {
         match d_tag {
@@ -4159,6 +4167,15 @@ unsafe fn register_self(ldso_base: u64) {
             DT_STRSZ => dt_strsz = d_val,
             DT_GNU_HASH => dt_gnu_hash = d_val,
             DT_HASH => dt_hash = d_val,
+            DT_INIT => {
+                dt_init = d_val;
+                dt_init_present = true;
+            }
+            DT_INIT_ARRAY => {
+                dt_init_array = d_val;
+                dt_init_array_present = true;
+            }
+            DT_INIT_ARRAYSZ => dt_init_array_sz = d_val,
             _ => {}
         }
     }
@@ -4235,11 +4252,23 @@ unsafe fn register_self(ldso_base: u64) {
             tls_filesz: 0,
             tls_memsz: 0,
             tls_align: 0,
-            init: 0,
-            init_array: 0,
-            init_array_sz: 0,
-            init_present: false,
-            init_array_present: false,
+            init: if cfg!(feature = "coverage") && dt_init != 0 {
+                ldso_base + dt_init
+            } else {
+                0
+            },
+            init_array: if cfg!(feature = "coverage") && dt_init_array != 0 {
+                ldso_base + dt_init_array
+            } else {
+                0
+            },
+            init_array_sz: if cfg!(feature = "coverage") {
+                dt_init_array_sz
+            } else {
+                0
+            },
+            init_present: cfg!(feature = "coverage") && dt_init_present,
+            init_array_present: cfg!(feature = "coverage") && dt_init_array_present,
             global: false,
             dev: 0,
             ino: 0,
@@ -4921,6 +4950,14 @@ unsafe fn load_and_jump(sp: usize, ldso_base: u64) -> ! {
     let auxv_sym = resolve_symbol(b"__auxv\0".as_ptr());
     if auxv_sym != 0 {
         core::ptr::write(auxv_sym as *mut *const usize, auxv);
+    }
+
+    // The coverage runtime reads LLVM_PROFILE_FILE from its constructor, but
+    // __libc_start_main() has not initialized __environ yet.  Derive envp
+    // from the kernel stack so getenv() works in constructors.
+    if cfg!(feature = "coverage") {
+        let argc = *(sp as *const usize);
+        crate::__environ = (sp + (argc + 2) * 8) as *mut *mut crate::c_char;
     }
 
     run_constructors();

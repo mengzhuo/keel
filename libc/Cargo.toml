@@ -17,6 +17,14 @@ crate-type = ["cdylib", "staticlib"]
 test = false
 bench = false
 
+[features]
+# Support building an instrumented libc.so for the workload coverage lane.
+# The loader runs the interpreter's own init_array (so compiler-rt's profile
+# runtime constructor runs), exposes __environ before constructors (so the
+# runtime sees LLVM_PROFILE_FILE), and exports the glibc-only __strdup alias
+# that compiler-rt calls.  Build with `-C instrument-coverage`.
+coverage = []
+
 [dependencies]
 # f32/f64 math where libm matches musl fenv/rounding behavior.
 libm = "0.2"

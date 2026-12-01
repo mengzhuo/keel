@@ -5,6 +5,8 @@
 # workloads-matrix.yml directly, with prepare running in parallel with
 # build-and-test.  This wrapper keeps the "Run workflow" entry point by doing
 # prepare first and then the matrix in one workflow run.
+#
+# For the instrumented function-coverage lane, use workloads-coverage.yml.
 
 name: Workloads
 

@@ -10,11 +10,15 @@
 #
 # <work-dir> must contain alpine-root/ and libc.so, as produced by
 # setup-rootfs.sh.  The script creates alpine-keel/ and results/.
+#
+# Set COVERAGE=1 to run only the keel side with libc-cov.so (also in
+# <work-dir>) and collect profraw files under <work-dir>/cov/.
 
 set -euo pipefail
 
 NAME=${1:?usage: run-workload.sh <workload> <work-dir>}
 WORK=${2:?usage: run-workload.sh <workload> <work-dir>}
+COVERAGE=${COVERAGE:-0}
 
 # Localhost clients must not use a runner or lab proxy.  curl is the only
 # workload that needs the external HTTPS check; leave its environment alone
@@ -29,6 +33,9 @@ HERE=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 ROOT=$WORK/alpine-root
 KEEL=$WORK/alpine-keel
 LIBC=$WORK/libc.so
+if [[ $COVERAGE == 1 ]]; then
+    LIBC=$WORK/libc-cov.so
+fi
 RESULTS=$WORK/results
 
 [[ -d $ROOT ]] || { echo "error: $ROOT is missing" >&2; exit 1; }
@@ -90,6 +97,16 @@ for root in "$ROOT" "$KEEL"; do
     MOUNTS+=("$root/sys")
 done
 
+# The coverage lane writes one profraw file per process.  PostgreSQL runs as
+# its package user, so the shared directory must be writable by that uid.
+if [[ $COVERAGE == 1 ]]; then
+    mkdir -p "$WORK/cov" "$KEEL/cov"
+    rm -f "$WORK/cov"/*.profraw
+    chmod 777 "$WORK/cov"
+    mount --bind "$WORK/cov" "$KEEL/cov"
+    MOUNTS+=("$KEEL/cov")
+fi
+
 # Local HTTP server for busybox wget, curl, node, php and ruby.
 python3 -m http.server 18080 --bind 127.0.0.1 --directory "$HERE/web" \
     >"$RESULTS/http.log" 2>&1 &
@@ -117,15 +134,31 @@ run_one() {
     [[ $NAME == bash ]] && shell=/bin/bash
     local -a userspec=()
     [[ $NAME == postgres ]] && userspec=(--userspec="$PG_UID:$PG_GID")
+    local -a cmd=("$shell" "/work/$NAME.sh")
+    local timeout_s=300
+    if [[ $COVERAGE == 1 ]]; then
+        cmd=(/bin/sh -c "LLVM_PROFILE_FILE=/cov/$NAME-%p-%m.profraw exec $shell /work/$NAME.sh")
+        timeout_s=600
+    fi
 
     echo "==> $NAME ($tag)"
-    if ! { echo "### $tag"; timeout 300 chroot "${userspec[@]}" "$root" \
-        "$shell" "/work/$NAME.sh"; } >"$RESULTS/$tag.out" 2>&1; then
+    if ! { echo "### $tag"; timeout "$timeout_s" chroot "${userspec[@]}" "$root" \
+        "${cmd[@]}"; } >"$RESULTS/$tag.out" 2>&1; then
         echo "error: $NAME failed under $tag" >&2
         cat "$RESULTS/$tag.out" >&2
         return 1
     fi
 }
+
+if [[ $COVERAGE == 1 ]]; then
+    run_one "$KEEL" keel || exit 1
+    grep -qx ".*_OK" "$RESULTS/keel.out" || {
+        echo "error: $NAME did not print a completion marker" >&2
+        exit 1
+    }
+    echo "$NAME: COVERAGE PASS"
+    exit 0
+fi
 
 FAILED=0
 run_one "$ROOT" musl || FAILED=1

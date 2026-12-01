@@ -65,6 +65,74 @@ This matrix is a smoke test.  For the programs' own test suites — CPython's
 `test` package, Git's `t/` scripts and `nginx-tests` — see
 [workload-suites.md](workload-suites.md).
 
+## Function coverage
+
+The weekly/manual `Workload coverage` workflow runs the thirteen programs
+**and the upstream libc-test suites** under an instrumented `libc.so` and
+reports which exported functions they exercised. The real programs supply the
+file, process and network paths; libc-test supplies the API and math functions
+that the programs never call. It is separate from `ci.yml` because the
+instrumented library is slower and the report is informational until a
+baseline is recorded.
+
+`workloads-prepare.yml` builds the normal release `libc.so` and a second
+`libc-cov.so` with:
+
+```bash
+CARGO_TARGET_DIR=/tmp/opencode/keel-cov-target \
+CARGO_PROFILE_RELEASE_STRIP=none CARGO_PROFILE_RELEASE_DEBUG=1 \
+RUSTFLAGS='-C instrument-coverage' \
+cargo build --release -p keel-libc --target x86_64-unknown-linux-gnu \
+  --features coverage
+```
+
+The `coverage` feature makes `keel`'s loader run the interpreter's own
+`DT_INIT`/`DT_INIT_ARRAY` (so compiler-rt's profile constructor runs),
+initializes `__environ` before constructors (so the runtime sees
+`LLVM_PROFILE_FILE`), and exports the glibc-only `__strdup` alias used by
+compiler-rt. None of these changes are enabled in a normal build.
+
+Each workload job runs once under keel with
+`LLVM_PROFILE_FILE=/cov/<workload>-%p-%m.profraw` and uploads its profraw
+files. The `libc-test` job checks out the pinned upstream tree and runs
+`scripts/libc-test-harness/run.sh all` with `LIBC_SO=libc-cov.so` and an
+absolute `LLVM_PROFILE_FILE`, so every test binary writes its own profraw.
+The report job merges all of them with `llvm-profdata`, reads the function
+counts from `llvm-cov export`, and compares them with the TEXT symbols exported
+by `libc.so`. To reproduce locally:
+
+```bash
+sudo ./scripts/workloads/setup-rootfs.sh /tmp/opencode/keel-workload
+cp /tmp/opencode/keel-cov-target/x86_64-unknown-linux-gnu/release/libc.so \
+  /tmp/opencode/keel-workload/libc-cov.so
+sudo -E env COVERAGE=1 ./scripts/workloads/run-workload.sh busybox /tmp/opencode/keel-workload
+
+mkdir -p /tmp/opencode/libc-test-cov
+LIBC_TEST_DIR=/path/to/libc-test \
+LIBC_SO=/tmp/opencode/keel-workload/libc-cov.so \
+LLVM_PROFILE_FILE=/tmp/opencode/libc-test-cov/%p-%m.profraw \
+  ./scripts/libc-test-harness/run.sh all
+
+mkdir -p /tmp/opencode/coverage-all
+cp /tmp/opencode/keel-workload/cov/*.profraw /tmp/opencode/coverage-all/
+cp /tmp/opencode/libc-test-cov/*.profraw /tmp/opencode/coverage-all/
+./scripts/workloads/coverage-report.sh /tmp/opencode/keel-workload /tmp/opencode/coverage-all
+```
+
+The first local run (2026-11-30) exercised 429 of 1673 exported TEXT functions
+(25.6%) and 31.6% of `libc/src` lines with the workloads alone, and 725 of 1673
+(43.3%) with the pinned libc-test suites added. libc-test is the larger single
+driver; the workload set is a smoke test, so the uncovered list is the useful
+output, not the release gate.
+
+Without `scripts/workloads/coverage-allowlist.txt` the report is informational.
+After a full run, review `uncovered-functions.txt` and commit the accepted
+entries as a sorted allowlist; the next run fails if a function becomes newly
+uncovered. Static binaries, `asm` stubs and symbol aliases cannot be
+instrumented and belong in the allowlist. Timing-dependent error paths can move
+the count by a few functions between runs; compare consecutive reports before
+treating a one-off drop as a regression.
+
 ## Known issues and scope
 
 There are **no passing-to-failing differences** in this matrix. The notes below

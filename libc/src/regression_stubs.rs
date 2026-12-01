@@ -280,6 +280,14 @@ pub unsafe extern "C" fn strdup(s: *const c_char) -> *mut c_char {
     p
 }
 
+/// glibc-compatible alias used by compiler-rt's profile runtime.  Only
+/// needed for the instrumented coverage build; musl's ABI has no __strdup.
+#[cfg(feature = "coverage")]
+#[no_mangle]
+pub unsafe extern "C" fn __strdup(s: *const c_char) -> *mut c_char {
+    strdup(s)
+}
+
 static mut MKTEMP_COUNTER: c_uint = 0;
 
 unsafe fn mktemp_internal(

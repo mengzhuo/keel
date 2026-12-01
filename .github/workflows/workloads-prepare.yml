@@ -10,6 +10,12 @@ name: Workloads prepare
 
 on:
   workflow_call:
+    inputs:
+      coverage:
+        description: Build the instrumented libc for the workload coverage lane
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: read
@@ -46,10 +52,31 @@ jobs:
           sudo ALPINE_MIRROR="$ALPINE_MIRROR" ALPINE_VERSION="$ALPINE_VERSION" \
             ./scripts/workloads/setup-rootfs.sh "$RUNNER_TEMP/workload"
 
+      # The weekly/manual coverage workflow uses an instrumented libc as the
+      # interpreter.  Build it in a separate target directory so the normal
+      # release libc.so installed in the rootfs stays untouched.
+      - name: Build coverage libc
+        if: inputs.coverage
+        env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/cov-target
+          CARGO_PROFILE_RELEASE_STRIP: none
+          CARGO_PROFILE_RELEASE_DEBUG: "1"
+          RUSTFLAGS: -C instrument-coverage
+        run: |
+          cargo build --release -p keel-libc \
+            --target x86_64-unknown-linux-gnu --features coverage
+          cp "$CARGO_TARGET_DIR/x86_64-unknown-linux-gnu/release/libc.so" \
+            "$RUNNER_TEMP/workload/libc-cov.so"
+
       - name: Package rootfs
         run: |
           mkdir -p "$RUNNER_TEMP/artifact"
           cp "$RUNNER_TEMP/workload/libc.so" "$RUNNER_TEMP/artifact/libc.so"
+          if [[ -f "$RUNNER_TEMP/workload/libc-cov.so" ]]; then
+            cp "$RUNNER_TEMP/workload/libc-cov.so" \
+              "$RUNNER_TEMP/artifact/libc-cov.so"
+            chmod 755 "$RUNNER_TEMP/artifact/libc-cov.so"
+          fi
           chmod 755 "$RUNNER_TEMP/artifact/libc.so"
           sudo tar -C "$RUNNER_TEMP/workload" -czf \
             "$RUNNER_TEMP/artifact/alpine-root.tar.gz" alpine-root
