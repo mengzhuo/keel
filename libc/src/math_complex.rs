@@ -157,9 +157,18 @@ pub unsafe extern "C" fn nextafter(x: f64, y: f64) -> f64 {
     r
 }
 
+#[cfg(target_arch = "x86_64")]
+#[no_mangle]
+pub unsafe extern "C" fn __keel_nexttoward_f64(x: f64, y: f64) -> f64 {
+    if x == 0.0 && y == 0.0 {
+        return if y.is_sign_negative() { -0.0 } else { 0.0 };
+    }
+    nextafter(x, y)
+}
+
+#[cfg(not(target_arch = "x86_64"))]
 #[no_mangle]
 pub unsafe extern "C" fn nexttoward(x: f64, y: f64) -> f64 {
-    // On x86_64, long double = f64, so nexttoward = nextafter
     if x == 0.0 && y == 0.0 {
         return if y.is_sign_negative() { -0.0 } else { 0.0 };
     }
@@ -831,7 +840,7 @@ pub unsafe extern "C" fn nextafterf(x: f32, y: f32) -> f32 {
 
 #[no_mangle]
 #[cfg(target_arch = "x86_64")]
-pub unsafe extern "C" fn nexttowardf(x: f32, y: f64) -> f32 {
+pub unsafe extern "C" fn __keel_nexttowardf_f64(x: f32, y: f64) -> f32 {
     if y.is_nan() { return (x as f64 + y) as f32; }
     if x == 0.0 && y == 0.0 {
         return if y.is_sign_negative() { -0.0 } else { 0.0 };

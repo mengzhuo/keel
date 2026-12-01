@@ -55,7 +55,7 @@ cargo run -q -p keel-header-check -- --include include  # header macros vs Rust 
 ./scripts/workload-suites.sh # upstream CPython/Git/nginx suites vs musl (root + Docker)
 ```
 
-- `scripts/macro-parity.sh` downloads musl 1.2.6 into `~/.cache/keel`, generates its headers for x86_64/aarch64/riscv64, and compares the expansion of every macro defined by both keel and musl in both C and C++. It requires `gcc`/`g++`, `aarch64-linux-gnu-gcc`/`g++` and `riscv64-linux-gnu-gcc`/`g++`. Intentional differences live in `tests/macro-parity.allowlist`; all current entries are keel's 64-bit x86_64 `long double` ABI (in `float.h` and `values.h`). `tests/macro-parity.coverage` pins the missing-ABI-macro count at zero, and `tools/header-check` (`cargo run -p keel-header-check`) checks that every numeric header macro matches the corresponding Rust constant. It runs in CI in parallel with the build, and uses the same three compilers.
+- `scripts/macro-parity.sh` downloads musl 1.2.6 into `~/.cache/keel`, generates its headers for x86_64/aarch64/riscv64, and compares the expansion of every macro defined by both keel and musl in both C and C++. It requires `gcc`/`g++`, `aarch64-linux-gnu-gcc`/`g++` and `riscv64-linux-gnu-gcc`/`g++`. Intentional differences live in `tests/macro-parity.allowlist`; it is currently empty because the x86_64 80-bit long-double macros now match musl's. `tests/macro-parity.coverage` pins the missing-ABI-macro count at zero, and `tools/header-check` (`cargo run -p keel-header-check`) checks that every numeric header macro matches the corresponding Rust constant. It runs in CI in parallel with the build, and uses the same three compilers.
 - `scripts/inline-parity.sh` compiles every public header with `-fkeep-inline-functions` against the same pinned musl headers and against keel's `include/`, then compares the emitted `static inline` sets with `nm` on x86_64, aarch64, riscv64, powerpc64le and loongarch64. It fails when musl can inline a function that keel cannot; keel-only inlines (the `__fpclassify*`/`__signbit*` helpers) are allowed. `scripts/musl-headers.sh` holds the shared musl 1.2.6 download/cache logic used by both parity scripts (`KEEL_MUSL_CACHE`/`KEEL_MUSL_INC_ROOT`); it generates the five header trees with musl's own `mkalltypes.sed`/syscall rules instead of running configure, whose long-double probe rejects the powerpc64le cross compiler.
 
 - **Bare `cargo build` only builds the root `keel-rt` package (the `keel` loader).** The root `Cargo.toml` is both workspace and package, so `libc.so`/`libc.a` are not rebuilt. Use `--workspace` or `-p keel-libc`.
@@ -81,7 +81,8 @@ Most `tests/<name>.rs` (canonical: `tests/math.rs`) use `tests/common/mod.rs`:
 3. the test asserts exact stdout (for example `"math ok\n"`).
 
 Pass extra compiler flags through the `extra` slice. Math adds
-`-fno-builtin -frounding-math`; on x86_64 also `-mlong-double-64`.
+`-fno-builtin -frounding-math`; on x86_64 the 80-bit long-double ABI is used
+and no `-mlong-double-64` is passed.
 `tests/fixtures/string_test.c` and `tests/fixtures/compat_test.c` also place
 operands against a `PROT_NONE` guard page; keep those cases when touching
 SIMD, tokenizers, parsers or the pattern matchers.
@@ -136,10 +137,11 @@ invoke the toolchain directly. `tests/crypt.rs` compiles the checked-in `tests/f
 - The combined `libc`/`ldso` is `no_std`; only the standalone `src/` loader uses `std`.
 - C ABI exports need `#[no_mangle] pub unsafe extern "C" fn ...`. A plain Rust function will not appear in `libc.so`/`libc.a`.
 - `libm = "0.2"` is intentional for f32/f64 functions where it matches musl's fenv and rounding behavior.  The local ports are kept where libm changes observable results: `log*`, `pow*`, `sin*`/`cos*`/`tan*`, `lgamma*`, `tgamma*`, `y0`, `sinh*`, `exp`/`expf`, and `round*`.
-- `long double`: keel's x86_64 ABI is 64-bit (fixtures pass `-mlong-double-64`); aarch64/riscv64 use `f128` signatures, though `math_long_double.rs` currently computes through `f64`.
+- `long double`: x86_64 uses the C 80-bit ABI (16-byte stack slots, x87 `ST(0)` returns, 16-byte `%L` varargs) but every value is narrowed to `f64`; `libc/src/f80.rs` holds the conversion and vararg helpers, `libc/src/ld80_abi.rs` the naked `*l`/`strtold` entry points, and `printf`/`scanf` read or write the 16-byte `%L` slot. aarch64/riscv64/loongarch64 use `f128` signatures and powerpc64le the IBM double-double ABI, though `math_long_double.rs` still computes through `f64`. Adding a new long-double C export on x86_64 means adding a matching naked stub, not a Rust `long double` signature.
 - `libc/build.rs` links `libc.so` with `-Wl,-Bsymbolic-functions`; keep `_start` as the weak `global_asm!` entry in `libc/src/ldso/mod.rs`. `_start` is a tiny per-arch stub that passes the kernel stack to `ldso_self_relocate()`, a shared Rust routine that walks AT_BASE/program headers/dynamic and applies the interpreter's RELATIVE relocations; the loader later resolves its non-RELATIVE entries and skips the RELATIVE ones. The interpreter registers itself as `libc.so` before dependencies so `DT_NEEDED libc.so` resolves to the existing mapping.
 - CI (`.github/workflows/ci.yml`) is an explicit DAG. The reusable `precheck` workflow (`.github/workflows/precheck.yml`) runs the fast gates: `fmt -> lint` and `fmt -> header`. The `parity` workflow (`parity.yml`) runs `macro-parity` (x86_64/aarch64/riscv64) and `inline-parity` (those plus powerpc64le/loongarch64) in parallel with the build. The native `build-and-test` (x86_64 and aarch64 `ubuntu-24.04-arm`) and the two qemu matrices start after `precheck` succeeds. `workloads-prepare` builds one Alpine rootfs in parallel with `build-and-test`; the reusable `workloads` matrix starts once both succeed and runs the thirteen programs, each compared with stock musl. `ci-status` aggregates `precheck`, `parity`, the build, `workloads-prepare`, the workload matrix and the qemu jobs and is the single check to require in branch protection. `rust-lint` runs clippy: `keel-rt`/`keel-utils`/`keel-header-check` are held to `-D warnings`, while `keel-libc` is checked for correctness and rustc warnings with its intentional musl-port style lints allowed. `build-and-test` runs `cargo build --workspace`, `cargo test --workspace --no-fail-fast`, the API suite on both arches and the math suite on x86_64. It caches libc-test and checks it out at the pinned SHA, and sets `LIBC_TEST_DIR`, so `libc_test_regression`/`libc_test_functional` run inside `cargo test`. The `cross-arch` matrix (30 minute cap) cross-builds and runs the qemu smoke suites for riscv64, powerpc64le and loongarch64; `libc-test-cross` (60 minute cap) runs the functional, regression and API suites through qemu for aarch64, riscv64, powerpc64le and loongarch64. All CI jobs are blocking; cross math is not gated. The native riscv64 entry (RISE `ubuntu-24.04-riscv`) is currently commented out because the runner does not come up.
 - `scripts/local-ci.sh` accepts `CI_RUNNER` (podman/docker) and `CI_IMAGE` overrides.
+- The `coverage` feature on `keel-libc` exists only for the manual/weekly `Workload coverage` workflow (`.github/workflows/workloads-coverage.yml`, not part of `ci-status`). It makes `register_self()` run the interpreter's own `DT_INIT`/`DT_INIT_ARRAY`, initializes `__environ` before `run_constructors()` so compiler-rt sees `LLVM_PROFILE_FILE`, and exports the glibc-only `__strdup` alias. The build is `CARGO_PROFILE_RELEASE_STRIP=none CARGO_PROFILE_RELEASE_DEBUG=1 RUSTFLAGS='-C instrument-coverage' cargo build --release -p keel-libc --target x86_64-unknown-linux-gnu --features coverage`; `scripts/workloads/run-workload.sh` takes `COVERAGE=1` and `scripts/workloads/coverage-report.sh` merges the profraw files and compares `llvm-cov` functions with `nm -D` TEXT exports. The same workflow runs the pinned `libc-test` suites with `LIBC_SO` pointing at `libc-cov.so`; `scripts/libc-test-harness/run.sh` accepts that override in addition to `LIBC_TEST_DIR`. A committed `scripts/workloads/coverage-allowlist.txt` turns the report into a gate; without it the run is informational.
 - All public musl function symbols are exported from the combined `libc.so`. Because musl's `libc.so` is also its loader, `scripts/parity-check.sh symbols` compares the two single-library symbol sets. `libc.so` exports a `__tls_get_addr` entry so C++ linkers can resolve `libstdc++.so`; the loader installs its multi-module resolver through `__keel_set_tls_get_addr` before constructors, and static executables use the module-0 fallback. The resolver (`res_*`) and utmp/utmpx are real implementations; `_init`, `_fini`, and `_dl_debug_*` are linker internals and are intentionally absent.
 - `tests/compat.rs` exercises the non-libc-test ABI surface (resolver, netdb, passwd/group/shadow, utmp, AIO, glob/nftw/realpath, wordexp, fopencookie, DES crypt, dladdr, statfs, sysinfo, posix_getdents, pthread join variants, futimesat, mremap, etc.).
 
@@ -212,7 +214,7 @@ cd scripts/libc-test-harness
 - Its fallback build is `cargo build --workspace` when `libc.so` is missing, so the harness can be run standalone.
 - It creates symlinks in `$LIBC_TEST_DIR/src/<subset>/`, so it mutates the external libc-test checkout.
 - Run one subset at a time. All subsets share `build/`, `fake-libs/`, and `reports/`; concurrent runs race and corrupt counts.
-- `math` intentionally SKIPs `acoshl`, `asinhl`, `lgammal`, and `tgammal`: upstream uses 80-bit long-double vectors while keel's x86_64 ABI is 64-bit. This is recorded in `SKIP_TESTS` in `run.sh`.
+- `math` on x86_64 SKIPs all upstream long-double math tests plus `lgammal_r`, `nexttoward` and `nexttowardf`; `functional/strtold` and `regression/fpclassify-invalid-ld80` are skipped too. The 80-bit ABI is implemented but arithmetic is f64, so the 64-bit-significand vectors and 80-bit fenv checks cannot match. This is recorded in `SKIP_TESTS` in `run.sh`.
 - On aarch64, `functional/strtold` and `functional/tls_local_exec` are skipped because long double is still computed through `f64` and TLS alignment above 64 bytes is not implemented.
 - The cross harness additionally skips the robust-futex tests and `regression/raise-race` under qemu-user (its real-time signal/fork timing is not precise enough), plus `functional/stat` on loongarch64, where QEMU 10.2 writes the 32-bit `stat64` layout for `newfstatat` (the 64-bit ABI struct is correct on real hardware).
 - As root, `regression/pthread_atfork-errno-clobber` is also skipped: `RLIMIT_NPROC` is not enforced for root, so musl itself succeeds at `fork()` in that environment.
@@ -274,9 +276,9 @@ checkout, the header count against the current tree.)
 cargo test --workspace          # green in clean Ubuntu and Alpine containers
 scripts/alpine-ci.sh            # Alpine latest at run time (3.23.3), cargo test green
 ./run.sh api                    # 79/79
-./run.sh functional             # 72/72 pinned CI checkout (73/73 current upstream)
-./run.sh regression             # 66 PASS, 2 SKIP, 0 FAIL (as root; malloc-brk-fail is skipped on Linux >= 4.7)
-./run.sh math                   # 195 PASS, 4 SKIP, 0 FAIL
+./run.sh functional             # 72 PASS, 1 SKIP (functional/strtold)
+./run.sh regression             # 65 PASS, 3 SKIP, 0 FAIL (as root; malloc-brk-fail and fpclassify-invalid-ld80 are skipped)
+./run.sh math                   # 137 PASS, 62 SKIP, 0 FAIL (x86_64 long-double tests skipped)
 scripts/parity-check.sh all     # 0 unexpected diffs vs musl 1.2.6
 scripts/riscv-smoke.sh          # riscv64 cross-build + qemu fixtures, 0 failures
 scripts/macro-parity.sh         # 0 mismatches, 0 missing ABI macros (3 arches, C/C++)
@@ -294,13 +296,18 @@ math / mm / sched / nptl / ipc  # failure lists identical to musl
   sibling `musl` checkout in this lab is riscv64. Build an x86_64 tree
   under `/tmp/opencode` and point `MUSL_LIBC` at its `lib/libc.so`. Passing
   the riscv64 `libc.so` produces spurious "corrupted shared library" diffs.
+  In a root container this baseline can also report `regression/malloc-brk-fail`
+  (errno text differs) and `math/erfc` (the locally built musl fails a case
+  keel passes); both are environment/baseline artifacts. All x86_64
+  long-double tests are skipped because the ABI is 80-bit but arithmetic is
+  `f64`.
 - LTP details, setup, and caveats are in `docs/ltp.md`. The full LTP tree must
   be built and installed explicitly; a bare `make -k` leaves about 110
   syscall binaries unbuilt after the `timer_create` failure. Verify with
   `grep -c "execvp of" /tmp/ltp-*.out` (must be 0).
 
 - CI runs as an unprivileged user, so `pthread_atfork-errno-clobber` runs and
-  passes there: `413 PASS, 5 SKIP` (79 api + 72 functional + 67 regression +
-  195 math; regression and math contribute the five skips).
+  passes there: `354 PASS, 65 SKIP` (79 api + 72 functional + 66 regression +
+  137 math; functional, regression and math contribute the skips).
 - If a run shows a different result, first re-run sequentially and compare against the previous report in `scripts/libc-test-harness/reports/`.  Cross reports are `cross_<arch>_*.txt`; the cross harness shares `libc-test/src/*_dso.so` symlinks, so run different architectures sequentially on one checkout.
-- The four math SKIPs are the only known expected non-passes; do not "fix" them by weakening the implementation.
+- The x86_64 long-double math skips are the known expected non-passes; do not "fix" them by weakening the implementation.

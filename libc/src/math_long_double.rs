@@ -1,59 +1,14 @@
 // Copyright (c) 2026 Meng Zhuo
 // SPDX-License-Identifier: BSD-3-Clause
 
-// long-double ABI entry points.  x86_64 uses a 64-bit long double; the other
-// 64-bit targets use f128 signatures but currently convert through f64.
+// long-double ABI entry points.  On x86_64 the public symbols are x87 80-bit
+// ABI stubs (see ld80_abi.rs) that narrow to the f64 implementations below.
+// The other 64-bit targets use f128 signatures but currently compute through
+// f64.
 
 #[cfg(target_arch = "x86_64")]
 macro_rules! ld_wrapper {
-    ($name:ident, $base:path, f64_ret) => {
-        #[no_mangle]
-        pub unsafe extern "C" fn $name(x: f64) -> f64 {
-            $base(x)
-        }
-    };
-    ($name:ident, $base:path, f64_f64_ret) => {
-        #[no_mangle]
-        pub unsafe extern "C" fn $name(x: f64, y: f64) -> f64 {
-            $base(x, y)
-        }
-    };
-    ($name:ident, $base:path, f64_int_ret) => {
-        #[no_mangle]
-        pub unsafe extern "C" fn $name(x: f64, n: i32) -> f64 {
-            $base(x, n)
-        }
-    };
-    ($name:ident, $base:path, f64_long_ret) => {
-        #[no_mangle]
-        pub unsafe extern "C" fn $name(x: f64, n: core::ffi::c_long) -> f64 {
-            $base(x, n)
-        }
-    };
-    ($name:ident, $base:path, f64_f64_f64_ret) => {
-        #[no_mangle]
-        pub unsafe extern "C" fn $name(x: f64, y: f64, z: f64) -> f64 {
-            $base(x, y, z)
-        }
-    };
-    ($name:ident, $base:path, int_f64_ret) => {
-        #[no_mangle]
-        pub unsafe extern "C" fn $name(x: f64) -> i32 {
-            $base(x)
-        }
-    };
-    ($name:ident, $base:path, long_f64_ret) => {
-        #[no_mangle]
-        pub unsafe extern "C" fn $name(x: f64) -> core::ffi::c_long {
-            $base(x)
-        }
-    };
-    ($name:ident, $base:path, longlong_f64_ret) => {
-        #[no_mangle]
-        pub unsafe extern "C" fn $name(x: f64) -> i64 {
-            $base(x)
-        }
-    };
+    ($name:ident, $base:path, $kind:ident) => {};
 }
 
 #[cfg(any(target_arch = "aarch64", target_arch = "riscv64", target_arch = "powerpc64", target_arch = "loongarch64"))]
@@ -137,22 +92,10 @@ ld_wrapper!(atan2l, crate::atan2, f64_f64_ret);
 ld_wrapper!(copysignl, crate::copysign, f64_f64_ret);
 ld_wrapper!(fmodl, crate::fmod, f64_f64_ret);
 
-#[cfg(target_arch = "x86_64")]
-#[no_mangle]
-pub unsafe extern "C" fn frexpl(x: f64, exp: *mut i32) -> f64 {
-    crate::frexp(x, exp)
-}
-
 #[cfg(any(target_arch = "aarch64", target_arch = "riscv64", target_arch = "powerpc64", target_arch = "loongarch64"))]
 #[no_mangle]
 pub unsafe extern "C" fn frexpl(x: f128, exp: *mut i32) -> f128 {
     f64_to_f128(crate::frexp(f128_to_f64(x), exp))
-}
-
-#[cfg(target_arch = "x86_64")]
-#[no_mangle]
-pub unsafe extern "C" fn modfl(x: f64, iptr: *mut f64) -> f64 {
-    crate::modf(x, iptr)
 }
 
 #[cfg(any(target_arch = "aarch64", target_arch = "riscv64", target_arch = "powerpc64", target_arch = "loongarch64"))]
@@ -164,23 +107,10 @@ pub unsafe extern "C" fn modfl(x: f128, iptr: *mut f128) -> f128 {
     f64_to_f128(fp)
 }
 
-#[cfg(target_arch = "x86_64")]
-#[no_mangle]
-pub unsafe extern "C" fn nanl(_tagp: *const core::ffi::c_char) -> f64 {
-    f64::NAN
-}
-
 #[cfg(any(target_arch = "aarch64", target_arch = "riscv64", target_arch = "powerpc64", target_arch = "loongarch64"))]
 #[no_mangle]
 pub unsafe extern "C" fn nanl(_tagp: *const core::ffi::c_char) -> f128 {
     f64_to_f128(f64::NAN)
-}
-
-#[cfg(target_arch = "x86_64")]
-#[no_mangle]
-pub unsafe extern "C" fn sincosl(x: f64, s: *mut f64, c: *mut f64) {
-    *s = crate::sin(x);
-    *c = crate::cos(x);
 }
 
 #[cfg(any(target_arch = "aarch64", target_arch = "riscv64", target_arch = "powerpc64", target_arch = "loongarch64"))]
@@ -190,12 +120,6 @@ pub unsafe extern "C" fn sincosl(x: f128, s: *mut f128, c: *mut f128) {
     *c = f64_to_f128(crate::cos(f128_to_f64(x)));
 }
 
-#[cfg(target_arch = "x86_64")]
-#[no_mangle]
-pub unsafe extern "C" fn remquol(x: f64, y: f64, quo: *mut i32) -> f64 {
-    crate::remquo(x, y, quo)
-}
-
 #[cfg(any(target_arch = "aarch64", target_arch = "riscv64", target_arch = "powerpc64", target_arch = "loongarch64"))]
 #[no_mangle]
 pub unsafe extern "C" fn remquol(x: f128, y: f128, quo: *mut i32) -> f128 {
@@ -203,6 +127,7 @@ pub unsafe extern "C" fn remquol(x: f128, y: f128, quo: *mut i32) -> f128 {
 }
 
 
+#[cfg(not(target_arch = "x86_64"))]
 #[no_mangle]
 pub unsafe extern "C" fn exp10l(x: f64) -> f64 {
     crate::pow(10.0, x)

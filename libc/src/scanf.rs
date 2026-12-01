@@ -313,7 +313,7 @@ unsafe fn do_vsscanf(
                         #[cfg(any(target_arch = "aarch64", target_arch = "riscv64", target_arch = "powerpc64", target_arch = "loongarch64"))]
                         { let out = args.next_arg::<*mut f128>(); if !out.is_null() { *out = f64_to_f128(val); } }
                         #[cfg(target_arch = "x86_64")]
-                        { let out = args.next_arg::<*mut f64>(); if !out.is_null() { *out = val; } }
+                        { let out = args.next_arg::<*mut c_void>(); if !out.is_null() { f64_to_f80(val, out as *mut u8); } }
                     } else {
                         let out = args.next_arg::<*mut f32>(); if !out.is_null() { *out = val as f32; }
                     }

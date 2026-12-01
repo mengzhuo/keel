@@ -295,10 +295,6 @@ pub unsafe extern "C" fn wcstod(s: *const wchar_t, endptr: *mut *mut wchar_t) ->
 pub unsafe extern "C" fn wcstof(s: *const wchar_t, endptr: *mut *mut wchar_t) -> f32 { wcstod(s, endptr) as f32 }
 
 #[no_mangle]
-#[cfg(target_arch = "x86_64")]
-pub unsafe extern "C" fn wcstold(s: *const wchar_t, endptr: *mut *mut wchar_t) -> f64 { wcstod(s, endptr) }
-
-#[no_mangle]
 #[cfg(target_arch = "aarch64")]
 pub unsafe extern "C" fn wcstold(s: *const wchar_t, endptr: *mut *mut wchar_t) -> f128 { f64_to_f128(wcstod(s, endptr)) }
 

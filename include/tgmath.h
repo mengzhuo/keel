@@ -63,9 +63,9 @@ so they can be in null pointer constants
 		__typeof__((x)+(y)+(z)), \
 		__typeof__((x)+(y)+(z)+1.0)))
 /* drop complex from the type of x */
-/* With keel's 64-bit x86_64 long double, sizeof(long double) equals
-   sizeof(double); the long-double branch is then unreachable, but the
-   remaining branches still select a correct C type. */
+/* x86_64 long double uses the 80-bit ABI (16-byte object), while a double
+   complex is also 16 bytes.  The type selection below uses the size of the
+   whole complex expression, so the long-double branch remains selected. */
 #define __RETCAST_REAL(x) (  \
 	__type2(__IS_FP(x) && sizeof((x)+I) == sizeof(float complex), float, \
 	__type2(sizeof((x)+1.0+I) == sizeof(double complex), double, \

@@ -353,7 +353,12 @@ macro_rules! impl_format {
                         | (b'L', b'g') | (b'L', b'G') | (b'L', b'a') | (b'L', b'A') => {
                             #[cfg(any(target_arch = "aarch64", target_arch = "riscv64", target_arch = "powerpc64"))]
                             let val = f128_to_f64(valist_read_f128(args));
-                            #[cfg(any(target_arch = "x86_64", target_arch = "loongarch64"))]
+                            #[cfg(target_arch = "x86_64")]
+                            let val = {
+                                let f = valist_read_f80(args);
+                                f80_to_f64(f.0.as_ptr())
+                            };
+                            #[cfg(target_arch = "loongarch64")]
                             let val = args.next_arg::<f64>();
                             let mut wbuf = [0u8; FMT_FLOAT_BUF];
                             let total = format_float_into(wbuf.as_mut_ptr(), val, spec, precision, width, flags);

@@ -136,10 +136,16 @@ regressions.  It is not an exhaustive security review.
 
 ## Math
 
-- **x86\_64 `long double` is 64-bit.**  keel does not use the 80-bit x87
-  format.  The x86\_64 long-double macros are the only allowlisted
-  macro-parity differences, and this is why some upstream long-double test
-  vectors are skipped.
+- **x86\_64 `long double` uses the 80-bit ABI but computes through `f64`.**
+  Stock x86\_64 C code passes `long double` as a 16-byte stack object, returns
+  it in x87 `ST(0)`, and reads `%L` varargs from 16-byte slots.  keel matches
+  that ABI via `libc/src/f80.rs` and the naked entry points in
+  `libc/src/ld80_abi.rs`, but every value is narrowed to `f64` internally.
+  This makes stock binaries such as GNU coreutils, bash and redis work, while
+  losing precision and exponent range beyond `f64`; long-double math and
+  `strtold` tests that need a 64-bit significand are skipped.  The conversion
+  can also raise an extra INEXACT flag on the x87 stack, so long-double
+  libc-test fenv checks are not expected to match musl.
 - **Some f32/f64 math functions delegate to the `libm` crate.**  This is
   deliberate where libm matches musl's fenv and last-bit behavior.  `log*`,
   `pow*`, `sin*`/`cos*`/`tan*`, `lgamma*`, `tgamma*`, `y0`, `sinh*`,

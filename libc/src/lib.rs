@@ -238,6 +238,8 @@ macro_rules! H_ERRNO {
 }
 
 include!("encoding_tables.rs");
+include!("f80.rs");
+include!("ld80_abi.rs");
 mod math {
     #[allow(unused_imports)]
     use super::*;

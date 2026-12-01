@@ -29,11 +29,13 @@ pub unsafe extern "C" fn finitef(x: f32) -> i32 {
     (!x.is_nan() && !x.is_infinite()) as i32
 }
 
+#[cfg(not(target_arch = "x86_64"))]
 #[no_mangle]
 pub unsafe extern "C" fn __fpclassifyl(x: f64) -> i32 {
     __fpclassify(x)
 }
 
+#[cfg(not(target_arch = "x86_64"))]
 #[no_mangle]
 pub unsafe extern "C" fn __signbitl(x: f64) -> i32 {
     __signbit(x)
@@ -198,6 +200,7 @@ pub unsafe extern "C" fn lgammaf_r(x: f32, signgamp: *mut i32) -> f32 {
     r
 }
 
+#[cfg(not(target_arch = "x86_64"))]
 #[no_mangle]
 pub unsafe extern "C" fn lgammal_r(x: f64, signgamp: *mut i32) -> f64 {
     lgamma_r(x, signgamp)

@@ -47,7 +47,11 @@ Cross (`cross-run.sh`):
 ## Known Limitations
 
 - **Run subsets sequentially** — `build/`, `fake-libs/`, and `reports/` are shared, so concurrent runs race.
-- **Long-double math tests:** `acoshl`, `asinhl`, `lgammal`, and `tgammal` are skipped because upstream uses 80-bit vectors while keel's x86_64 `long double` ABI is 64-bit.
+- **Long-double math tests:** on x86_64 all upstream `*l` math tests,
+  `lgammal_r`, `nexttoward`, `nexttowardf`, `functional/strtold` and
+  `regression/fpclassify-invalid-ld80` are skipped. The ABI is 80-bit but
+  arithmetic is computed through `f64`, so the 80-bit vectors and fenv checks
+  cannot match.
 - **`dlopen` follows musl semantics.** `dlopen`, `dlsym`, `dlerror`,
   `dladdr`, `dl_iterate_phdr`, `RTLD_LOCAL`/`GLOBAL` (including the dependency
   closure), `RTLD_NOLOAD`, `RTLD_NODELETE`, `RTLD_NEXT`, `dlopen(NULL)`,
@@ -74,12 +78,12 @@ retried up to five times because ppc64le TLS initialization in a freshly
 dlopen'ed module occasionally segfaults under qemu.  Cross `math` is not
 part of the gate; the x86_64 math suite below still runs natively.
 
-Current native baseline (x86_64, pinned `libc-test` checkout): `functional` 72/72,
-`regression` 66 PASS + 2 SKIP, `api` 79/79, `math` 195 PASS + 4 SKIP. The
-current upstream checkout adds `functional/mntent`, so a local run reports
-73/73; CI keeps the pinned checkout so the baseline stays reproducible. The
-regression skip is `pthread_atfork-errno-clobber`, which can only pass as an
-unprivileged user and also fails under musl when root. On aarch64,
+Current native baseline (x86_64, pinned `libc-test` checkout): `functional` 72
+PASS + 1 SKIP, `regression` 65 PASS + 3 SKIP, `api` 79/79, `math` 137 PASS + 62
+SKIP. The x86_64 skips are the long-double ABI tests: the ABI is 80-bit but
+keel computes through `f64`, so the 64-bit-significand vectors and 80-bit
+fenv checks cannot match. `functional/strtold` and
+`regression/fpclassify-invalid-ld80` are part of that group. On aarch64,
 `functional/strtold` and `functional/tls_local_exec` are skipped for the
 known long-double/TLS-alignment gaps. Counts move when the external
 `libc-test` checkout changes.

@@ -73,8 +73,8 @@ C++ programs have been built and run.
 
 All public headers are checked in CI against musl 1.2.6: every musl ABI macro
 must be present, expand to the same tokens in C and C++, and numeric macros
-must agree with the Rust implementation.  The only allowlisted expansion
-difference is keel's 64-bit x86_64 `long double` ABI.
+must agree with the Rust implementation.  There are no allowlisted expansion
+differences; the x86_64 80-bit long-double macros match musl.
 
 `keel-dev` declares `provides: libc-dev musl-dev` and
 `replaces: musl-dev`.  Because it provides the `musl-dev` name itself,

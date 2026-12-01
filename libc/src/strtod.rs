@@ -344,12 +344,6 @@ pub unsafe extern "C" fn strtof(s: *const c_char, endptr: *mut *mut c_char) -> f
 }
 
 #[no_mangle]
-#[cfg(target_arch = "x86_64")]
-pub unsafe extern "C" fn strtold(s: *const c_char, endptr: *mut *mut c_char) -> f64 {
-    strtod(s, endptr)
-}
-
-#[no_mangle]
 #[cfg(target_arch = "aarch64")]
 pub unsafe extern "C" fn strtold(s: *const c_char, endptr: *mut *mut c_char) -> f128 {
     f64_to_f128(strtod(s, endptr))
