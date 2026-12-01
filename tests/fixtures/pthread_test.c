@@ -6,6 +6,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <errno.h>
+#include <unistd.h>
+#include <sys/wait.h>
 
 static int counter = 0;
 static pthread_mutex_t mutex;
@@ -43,6 +45,41 @@ static int cmp_long(const void *a, const void *b) {
     return (x > y) - (x < y);
 }
 
+#define STDIO_EACH 2000
+struct stdio_arg {
+    FILE *f;
+    int id;
+};
+static struct stdio_arg stdio_args[2];
+
+static void *stdio_worker(void *arg) {
+    struct stdio_arg *a = arg;
+    for (int i = 0; i < STDIO_EACH; i++) {
+        if (fprintf(a->f, "T%d:%d\n", a->id, i) < 0) return (void *)1;
+    }
+    return NULL;
+}
+
+static void *flush_worker(void *arg) {
+    (void)arg;
+    for (int i = 0; i < 1000; i++) {
+        if (fflush(NULL) != 0) return (void *)1;
+    }
+    return NULL;
+}
+
+static volatile int lock_ready, lock_release;
+static FILE *lock_file;
+
+static void *lock_holder(void *arg) {
+    (void)arg;
+    flockfile(lock_file);
+    lock_ready = 1;
+    while (!lock_release) { }
+    funlockfile(lock_file);
+    return NULL;
+}
+
 int main(void) {
     pthread_t t1, t2;
 
@@ -76,6 +113,65 @@ int main(void) {
     if (memcmp(rand_expected, rand_merged, sizeof rand_merged) != 0) {
         puts("random race");
         return 4;
+    }
+
+    /* Concurrent stdio functions on one stream must serialize whole calls;
+       each line below is one fprintf() and must stay intact. */
+    FILE *sf = tmpfile();
+    if (!sf) { puts("tmpfile failed"); return 5; }
+    flockfile(sf);
+    if (ftrylockfile(sf) != 0) { puts("stdio recursive lock failed"); return 12; }
+    funlockfile(sf);
+    funlockfile(sf);
+
+    /* fork() while another thread holds the stream lock: the child must not
+       inherit a lock owned by the vanished thread. */
+    lock_file = sf;
+    lock_ready = lock_release = 0;
+    pthread_t lh;
+    if (pthread_create(&lh, NULL, lock_holder, NULL) != 0) return 14;
+    while (!lock_ready) { }
+    pid_t pid = fork();
+    if (pid == 0) {
+        if (ftrylockfile(sf) != 0) _exit(1);
+        funlockfile(sf);
+        _exit(0);
+    }
+    int status = 0;
+    if (pid < 0 || waitpid(pid, &status, 0) != pid || !WIFEXITED(status) ||
+        WEXITSTATUS(status) != 0) {
+        puts("stdio lock after fork failed");
+        return 15;
+    }
+    lock_release = 1;
+    pthread_join(lh, NULL);
+
+    stdio_args[0].f = sf; stdio_args[0].id = 0;
+    stdio_args[1].f = sf; stdio_args[1].id = 1;
+    void *sret1 = NULL, *sret2 = NULL, *fret = NULL;
+    if (pthread_create(&r1, NULL, stdio_worker, &stdio_args[0]) != 0) return 6;
+    if (pthread_create(&r2, NULL, stdio_worker, &stdio_args[1]) != 0) return 7;
+    pthread_t fl;
+    if (pthread_create(&fl, NULL, flush_worker, NULL) != 0) return 13;
+    pthread_join(r1, &sret1);
+    pthread_join(r2, &sret2);
+    pthread_join(fl, &fret);
+    if (sret1 || sret2 || fret) { puts("stdio write failed"); return 8; }
+    if (fflush(sf) != 0) { puts("stdio flush failed"); return 9; }
+    rewind(sf);
+    char line[64];
+    int lines = 0;
+    while (fgets(line, sizeof line, sf)) {
+        if (line[0] != 'T' || (line[1] != '0' && line[1] != '1') || line[2] != ':') {
+            puts("stdio interleaved");
+            return 10;
+        }
+        lines++;
+    }
+    fclose(sf);
+    if (lines != 2 * STDIO_EACH) {
+        printf("stdio lines=%d\n", lines);
+        return 11;
     }
 
     if (counter == 20000) {

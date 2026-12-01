@@ -753,6 +753,23 @@ int main(void) {
     }
 #endif
 
+    /* A memory stream is on the open-file list, so closing it must not drop
+       the other streams from fflush(NULL). */
+    {
+        char mbuf[8];
+        FILE *m = fmemopen(mbuf, sizeof mbuf, "w");
+        CHECK(m != NULL, "fmemopen for OFL");
+        if (m) CHECK(fclose(m) == 0, "fclose fmemopen");
+        FILE *t = tmpfile();
+        CHECK(t != NULL, "tmpfile for fflush(NULL)");
+        if (t) {
+            CHECK(fputs("x", t) >= 0, "fputs before fflush(NULL)");
+            CHECK(fflush(NULL) == 0, "fflush(NULL)");
+            CHECK(lseek(fileno(t), 0, SEEK_END) == 1, "fflush(NULL) reached tmpfile");
+            fclose(t);
+        }
+    }
+
     guard_page_checks();
 
     if (failures == 0) puts("compat ok");
