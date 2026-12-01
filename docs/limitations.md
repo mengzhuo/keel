@@ -30,13 +30,12 @@ regressions.  It is not an exhaustive security review.
 
 ## Threading
 
-- **initial-exec TLS in a `dlopen`ed module is only reliable for threads
-  created after the load.**  New modules are appended to the static TLS
-  block and existing threads grow their block lazily on the next dynamic
-  TLS access.  Global-dynamic and TLSDESC accesses use per-thread copies
-  and work in threads created before the `dlopen`; an `initial-exec` access
-  from such a thread can still use the old layout.  musl avoids this by
-  reserving a fixed static TLS surplus at thread creation.
+- **`dlopen()` rejects initial-exec TLS that resolves to a post-startup
+  module.**  The static TP offset cannot be made valid in threads that
+  already exist, so `dlopen` fails with `initial-exec TLS resolves to a
+  dynamic definition`.  This matches musl; glibc instead reserves a static
+  TLS surplus so such modules can load.  Global-dynamic and TLSDESC TLS are
+  unaffected and work in threads created before the load.
 - **`getaddrinfo` and `getnameinfo` serialize on a resolver lock.**  The
   public APIs are thread-safe, but concurrent calls are serialized while
   they use the legacy non-reentrant `/etc/hosts` and service helpers.
