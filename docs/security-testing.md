@@ -125,8 +125,11 @@ process-global paths under contention:
 
 `tests/allocator.rs` and the `pthread` fixtures also cover fork with live
 threads, Thread-slot reuse, detached joins, mutex/cond/rwlock/barrier and
-thread-local storage.  These are targeted stress tests, not a proof of
-correctness for every libc object.
+thread-local storage.  `tests/netdb_threads.rs` runs concurrent
+`getaddrinfo`/`getnameinfo` calls and checks per-thread `h_errno`.
+`tests/timer.rs` creates a `SIGEV_THREAD` timer, waits for its callback and
+deletes it.  These are targeted stress tests, not a proof of correctness for
+every libc object.
 
 ## Supply chain
 

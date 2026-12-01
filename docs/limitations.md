@@ -36,14 +36,16 @@ regressions.  It is not an exhaustive security review.
   dynamic definition`.  This matches musl; glibc instead reserves a static
   TLS surplus so such modules can load.  Global-dynamic and TLSDESC TLS are
   unaffected and work in threads created before the load.
-- **`getaddrinfo` and `getnameinfo` serialize on a resolver lock.**  The
-  public APIs are thread-safe, but concurrent calls are serialized while
-  they use the legacy non-reentrant `/etc/hosts` and service helpers.
-- **`fork()` resets the allocator, random and stdio locks, not every
-  subsystem lock.**  If another thread is inside `getaddrinfo`, AIO or
-  `sem_open` at the moment of `fork()`, the child can still block on that
-  module's unreset lock.  Portable multithreaded programs should follow
-  `fork()` with `exec` in the child.
+- **`/etc/hosts` and service-database lookups serialize on a resolver lock.**
+  DNS queries and reverse lookups run concurrently; only the short static
+  `/etc/hosts` and `/etc/services` parses are serialized, so this is a
+  throughput detail rather than a correctness restriction.
+- **`fork()` in a multithreaded process is only portable for
+  async-signal-safe calls in the child.**  keel resets its allocator,
+  random, stdio, `fgetln`, resolver, AIO and semaphore-table locks so the
+  common fork-and-continue patterns do not deadlock.  A fork that interrupts
+  an in-flight resolver/AIO update can still observe that module's partially
+  updated state, so use `fork()` followed by `exec` when possible.
 - **`malloc`/`free` are not async-signal-safe.**  The per-thread small-object
   cache uses a per-thread busy flag so a signal handler falls back to the
   global free lists instead of racing a half-updated cache, but allocation
@@ -190,10 +192,6 @@ security-sensitive application must account for.
 - **`getlogin()` returns `$LOGNAME`.**  This matches musl 1.2.6, but the
   environment is attacker-controlled in a setuid process.  Use
   `getuid()`/`geteuid()` for authorization, not `getlogin()`.
-- **`timer_create(SIGEV_THREAD)` is not emulated.**  The kernel rejects
-  `SIGEV_THREAD`; only `SIGEV_SIGNAL` (and `SIGEV_NONE`) work.  Applications
-  that need a thread notification must provide it themselves, as `mq_notify`
-  does.
 - **`printf`/`scanf` positional arguments are not implemented.**  `%1$s` and
   `%2$d` are emitted literally.  The GNU `printf` `%m` extension is supported,
   but the `scanf` `%m` allocation modifier is not.  Use ordinary conversions
