@@ -7,6 +7,7 @@
 
 #[no_mangle]
 pub unsafe extern "C" fn fgetwc(f: *mut FILE) -> wint_t {
+    let _lock = crate::file_lock(f);
     let mut state: c_uint = 0;
     let mut wc: wchar_t = 0;
     let mut buf = [0u8; 4];
@@ -46,6 +47,7 @@ pub unsafe extern "C" fn fgetwc(f: *mut FILE) -> wint_t {
 
 #[no_mangle]
 pub unsafe extern "C" fn fputwc(c: wchar_t, f: *mut FILE) -> wint_t {
+    let _lock = crate::file_lock(f);
     let mut buf = [0u8; 4];
     let n = wcrtomb(buf.as_mut_ptr() as *mut c_char, c, core::ptr::null_mut());
     if n == !0usize || n == 0 { return WEOF; }
@@ -55,6 +57,7 @@ pub unsafe extern "C" fn fputwc(c: wchar_t, f: *mut FILE) -> wint_t {
 
 #[no_mangle]
 pub unsafe extern "C" fn fputws(s: *const wchar_t, f: *mut FILE) -> c_int {
+    let _lock = crate::file_lock(f);
     let mut i = 0;
     while *s.add(i) != 0 {
         if fputwc(*s.add(i), f) == WEOF { return -1; }
@@ -66,6 +69,7 @@ pub unsafe extern "C" fn fputws(s: *const wchar_t, f: *mut FILE) -> c_int {
 #[no_mangle]
 pub unsafe extern "C" fn ungetwc(c: wint_t, f: *mut FILE) -> wint_t {
     if c == WEOF { return WEOF; }
+    let _lock = crate::file_lock(f);
     let mut buf = [0u8; 4];
     let n = wcrtomb(buf.as_mut_ptr() as *mut c_char, c as wchar_t, core::ptr::null_mut());
     if n == !0usize || n == 0 { return WEOF; }
@@ -488,6 +492,7 @@ pub unsafe extern "C" fn swprintf(s: *mut wchar_t, n: usize, fmt: *const wchar_t
 
 #[no_mangle]
 pub unsafe extern "C" fn vfwprintf(f: *mut FILE, fmt: *const wchar_t, args: VaList) -> c_int {
+    let _lock = crate::file_lock(f);
     // Grow the wide staging buffer instead of failing when the formatted
     // output exceeds a fixed size.
     let cap = 512usize;
@@ -602,6 +607,7 @@ pub unsafe extern "C" fn vfwscanf(f: *mut FILE, fmt: *const wchar_t, mut args: V
         ERRNO!() = EINVAL;
         return -1;
     }
+    let _lock = crate::file_lock(f);
     let start_pos = ftello(f);
     if start_pos < 0 { return -1; }
     let mut cap = SCAN_BUF_INIT;

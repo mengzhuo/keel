@@ -79,11 +79,24 @@ pub unsafe extern "C" fn euidaccess(pathname: *const core::ffi::c_char, mode: i3
     faccessat(AT_FDCWD, pathname, mode, AT_EACCESS)
 }
 
+static FGETLN_LOCK: AtomicI32 = AtomicI32::new(0);
+
+pub(crate) unsafe fn fgetln_after_fork() {
+    FGETLN_LOCK.store(0, Ordering::Release);
+}
+
 #[no_mangle]
 pub unsafe extern "C" fn fgetln(f: *mut core::ffi::c_void, lenp: *mut usize) -> *mut core::ffi::c_char {
     static mut BUF: *mut core::ffi::c_char = core::ptr::null_mut();
     static mut CAP: usize = 0;
+    while FGETLN_LOCK
+        .compare_exchange_weak(0, 1, Ordering::Acquire, Ordering::Relaxed)
+        .is_err()
+    {
+        core::hint::spin_loop();
+    }
     let n = getline(&raw mut BUF, &raw mut CAP, f as *mut FILE);
+    FGETLN_LOCK.store(0, Ordering::Release);
     if n <= 0 {
         if !lenp.is_null() { *lenp = 0; }
         return core::ptr::null_mut();
@@ -94,6 +107,7 @@ pub unsafe extern "C" fn fgetln(f: *mut core::ffi::c_void, lenp: *mut usize) -> 
 
 #[no_mangle]
 pub unsafe extern "C" fn fgetws(ws: *mut u32, n: i32, f: *mut core::ffi::c_void) -> *mut u32 {
+    let _lock = crate::file_lock(f as *mut FILE);
     let mut i = 0;
     while i < n - 1 {
         let c = getwc(f as *mut core::ffi::c_void);
@@ -236,6 +250,7 @@ pub unsafe extern "C" fn getsubopt(optionp: *mut *mut core::ffi::c_char, tokens:
 
 #[no_mangle]
 pub unsafe extern "C" fn getw(f: *mut core::ffi::c_void) -> i32 {
+    let _lock = crate::file_lock(f as *mut FILE);
     let c0 = getc(f as *mut FILE);
     if c0 < 0 { return -1; }
     let c1 = getc(f as *mut FILE);

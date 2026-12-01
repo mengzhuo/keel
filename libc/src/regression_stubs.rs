@@ -229,23 +229,37 @@ pub unsafe extern "C" fn execle(path: *const c_char, arg: *const c_char, mut arg
     crate::execve(path, argv.as_ptr(), envp)
 }
 
+
 #[no_mangle]
 pub unsafe extern "C" fn flockfile(f: *mut crate::FILE) {
     if (*f).lock < 0 { return; }
-    let tid = crate::sys_gettid() as i32;
+    let tid = crate::current_tid_fast();
+    let mut woken = false;
     loop {
         let v = crate::a_load(&raw const (*f).lock);
-        if v == tid {
+        if (v & !crate::FILE_LOCK_WAITERS) == tid {
             (*f).lockcount += 1;
             return;
         }
-        if v == 0 && crate::a_cas(&raw mut (*f).lock, 0, tid) == 0 {
-            (*f).lockcount = 1;
-            return;
+        if v == 0 {
+            // A thread that has slept keeps the waiters bit on acquire, so
+            // any other sleepers are still woken by the next unlock.
+            let want = if woken { tid | crate::FILE_LOCK_WAITERS } else { tid };
+            if crate::a_cas(&raw mut (*f).lock, 0, want) == 0 {
+                (*f).lockcount = 1;
+                return;
+            }
+            continue;
         }
-        if v != 0 {
-            crate::futex_wait(&raw mut (*f).lock, v);
+        // Mark a sleeping waiter so the unlocker knows to issue FUTEX_WAKE;
+        // an uncontended unlock then costs no syscall.  If the CAS loses a
+        // race with the unlocker, retry instead of sleeping on the new 0.
+        if v & crate::FILE_LOCK_WAITERS == 0 {
+            let old = crate::a_cas(&raw mut (*f).lock, v, v | crate::FILE_LOCK_WAITERS);
+            if old != v { continue; }
         }
+        woken = true;
+        crate::futex_wait(&raw mut (*f).lock, v | crate::FILE_LOCK_WAITERS);
     }
 }
 
@@ -257,8 +271,14 @@ pub unsafe extern "C" fn funlockfile(f: *mut crate::FILE) {
         return;
     }
     (*f).lockcount = 0;
-    crate::a_store(&raw mut (*f).lock, 0);
-    crate::futex_wake(&raw mut (*f).lock, 1);
+    // Swap, do not load-then-store: a waiter may set the waiters bit after
+    // the load but before the store, and then sleep on a lock that is already
+    // 0.  The swap returns the value that was actually cleared, so that
+    // waiter is woken.
+    let old = crate::a_swap(&raw mut (*f).lock, 0);
+    if old & crate::FILE_LOCK_WAITERS != 0 {
+        crate::futex_wake(&raw mut (*f).lock, 1);
+    }
 }
 
 #[no_mangle]

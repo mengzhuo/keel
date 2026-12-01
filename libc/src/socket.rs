@@ -1113,6 +1113,14 @@ pub(crate) unsafe fn current_thread_fast() -> *mut Thread {
     core::ptr::read_unaligned(tp) as *mut Thread
 }
 
+/// Cheap owner id for per-object locks.  The initial thread and a static
+/// single-threaded process both use 1; no syscall is needed on the hot path.
+#[inline]
+pub(crate) unsafe fn current_tid_fast() -> c_int {
+    let t = current_thread_fast();
+    if t.is_null() { 1 } else { (*t).tid }
+}
+
 unsafe fn find_thread() -> Option<&'static mut Thread> {
     let me = sys_gettid() as c_int;
     let tp = tcb_slot(THREAD_TCB_OFFSET);

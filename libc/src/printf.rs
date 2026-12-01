@@ -1315,6 +1315,7 @@ unsafe fn apply_width_flags(
 
 #[no_mangle]
 pub unsafe extern "C" fn vprintf(fmt: *const c_char, mut args: VaList) -> c_int {
+    let _lock = crate::file_lock(stdout);
     impl_format!(fmt, args,
         |c: u8| { let _ = fwrite(&c as *const u8 as *const c_void, 1, 1, stdout); },
         |s: *const u8, len: usize| { let _ = fwrite(s as *const c_void, 1, len, stdout); }
@@ -1323,6 +1324,7 @@ pub unsafe extern "C" fn vprintf(fmt: *const c_char, mut args: VaList) -> c_int 
 
 #[no_mangle]
 pub unsafe extern "C" fn vfprintf(stream: *mut FILE, fmt: *const c_char, mut args: VaList) -> c_int {
+    let _lock = crate::file_lock(stream);
     impl_format!(fmt, args,
         |c: u8| { let _ = fwrite(&c as *const u8 as *const c_void, 1, 1, stream); },
         |s: *const u8, len: usize| { let _ = fwrite(s as *const c_void, 1, len, stream); }
@@ -1331,6 +1333,7 @@ pub unsafe extern "C" fn vfprintf(stream: *mut FILE, fmt: *const c_char, mut arg
 
 #[no_mangle]
 pub unsafe extern "C" fn printf(fmt: *const c_char, mut args: ...) -> c_int {
+    let _lock = crate::file_lock(stdout);
     impl_format!(fmt, args,
         |c: u8| { let _ = fwrite(&c as *const u8 as *const c_void, 1, 1, stdout); },
         |s: *const u8, len: usize| { let _ = fwrite(s as *const c_void, 1, len, stdout); }
@@ -1339,6 +1342,7 @@ pub unsafe extern "C" fn printf(fmt: *const c_char, mut args: ...) -> c_int {
 
 #[no_mangle]
 pub unsafe extern "C" fn fprintf(stream: *mut FILE, fmt: *const c_char, mut args: ...) -> c_int {
+    let _lock = crate::file_lock(stream);
     impl_format!(fmt, args,
         |c: u8| { let _ = fwrite(&c as *const u8 as *const c_void, 1, 1, stream); },
         |s: *const u8, len: usize| { let _ = fwrite(s as *const c_void, 1, len, stream); }

@@ -137,6 +137,7 @@ pub unsafe extern "C" fn fopencookie(cookie: *mut c_void, mode: *const c_char, i
         (*f).flags = F_NORD;
     }
     if m == b'a' as c_char { (*f).flags |= F_APP; }
+    ofl_add(f);
     f
 }
 
@@ -314,6 +315,7 @@ pub unsafe extern "C" fn open_wmemstream(bufp: *mut *mut wchar_t, sizep: *mut us
     (*f).seek_fn = Some(wms_seek);
     (*f).close = Some(wms_close);
     (*f).mode = 1;
+    ofl_add(f);
     f
 }
 

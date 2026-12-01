@@ -119,6 +119,8 @@ pub unsafe extern "C" fn fork() -> c_int {
         allocator_after_fork();
         thread_allocator_after_fork();
         random_after_fork();
+        stdio_after_fork();
+        fgetln_after_fork();
         __fork_handler(1);
     } else {
         __fork_handler(0);

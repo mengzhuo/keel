@@ -13,6 +13,7 @@ pub unsafe extern "C" fn getdelim(
         ERRNO!() = EINVAL;
         return -1;
     }
+    let _lock = file_lock(stream);
     let mut cap = *n;
     let mut buf = *lineptr;
     if buf.is_null() || cap == 0 {

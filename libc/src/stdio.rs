@@ -115,8 +115,26 @@ pub static mut stderr: *mut FILE = &raw mut STDERR_FILE as *mut FILE;
 // All open streams, so fflush(NULL) can flush everything and fclose can
 // unlink/free dynamically allocated FILEs.
 static mut OFL_HEAD: *mut FILE = core::ptr::null_mut();
+static OFL_LOCK: AtomicI32 = AtomicI32::new(0);
 
-unsafe fn ofl_add(f: *mut FILE) {
+// Lock order: OFL_LOCK before a FILE lock for fclose/freopen/fflush(NULL).
+// Other stream operations take only the FILE lock, so this order is acyclic.
+#[inline]
+unsafe fn ofl_lock() {
+    while OFL_LOCK
+        .compare_exchange_weak(0, 1, Ordering::Acquire, Ordering::Relaxed)
+        .is_err()
+    {
+        core::hint::spin_loop();
+    }
+}
+
+#[inline]
+unsafe fn ofl_unlock() {
+    OFL_LOCK.store(0, Ordering::Release);
+}
+
+unsafe fn ofl_add_locked(f: *mut FILE) {
     (*f).prev = core::ptr::null_mut();
     (*f).next = OFL_HEAD;
     if !OFL_HEAD.is_null() {
@@ -125,7 +143,7 @@ unsafe fn ofl_add(f: *mut FILE) {
     OFL_HEAD = f;
 }
 
-unsafe fn ofl_remove(f: *mut FILE) {
+unsafe fn ofl_remove_locked(f: *mut FILE) {
     let prev = (*f).prev;
     let next = (*f).next;
     if prev.is_null() {
@@ -138,6 +156,27 @@ unsafe fn ofl_remove(f: *mut FILE) {
     }
     (*f).prev = core::ptr::null_mut();
     (*f).next = core::ptr::null_mut();
+}
+
+unsafe fn ofl_add(f: *mut FILE) {
+    ofl_lock();
+    ofl_add_locked(f);
+    ofl_unlock();
+}
+
+/// The child of fork() keeps only the forking thread.  A FILE or OFL lock
+/// held by a vanished thread would deadlock the child's first stdio call, so
+/// reset both (musl does the same through its fork lock list).
+pub(crate) unsafe fn stdio_after_fork() {
+    OFL_LOCK.store(0, Ordering::Release);
+    let mut cur = OFL_HEAD;
+    let mut n = 0usize;
+    while !cur.is_null() && n < 1_000_000 {
+        (*cur).lock = 0;
+        (*cur).lockcount = 0;
+        cur = (*cur).next;
+        n += 1;
+    }
 }
 
 // ============================================================
@@ -386,6 +425,44 @@ unsafe fn mark_read_result(f: *mut FILE, n: usize) {
 // fopen / fdopen / freopen / fclose
 // ============================================================
 
+/// High bit of FILE.lock: a waiter is asleep on the futex.  The low bits are
+/// the owner tid; keeping this positive preserves -1 as "unlocked stream".
+pub(crate) const FILE_LOCK_WAITERS: c_int = 0x4000_0000;
+
+/// RAII wrapper around the recursive FILE lock.  A negative FILE.lock means
+/// the stream is intentionally unlocked (memory streams, as in musl).
+pub(crate) struct FileLock {
+    f: *mut FILE,
+    need: bool,
+}
+
+impl Drop for FileLock {
+    fn drop(&mut self) {
+        if self.need {
+            unsafe { crate::funlockfile(self.f) };
+        }
+    }
+}
+
+#[inline]
+pub(crate) unsafe fn file_lock(f: *mut FILE) -> FileLock {
+    if f.is_null() || (*f).lock < 0 {
+        return FileLock { f, need: false };
+    }
+    // Single-threaded processes cannot contend; pthread_create() publishes
+    // the new count before clone(), so this cannot race a starting thread.
+    if crate::ACTIVE_THREADS.load(Ordering::Relaxed) <= 1 {
+        return FileLock { f, need: false };
+    }
+    // Nested libc calls (fprintf -> fwrite, fgets -> fgetc) must not take a
+    // second recursive count: only the outermost call owns the unlock.
+    if crate::a_load(&raw const (*f).lock) & !FILE_LOCK_WAITERS == crate::current_tid_fast() {
+        return FileLock { f, need: false };
+    }
+    crate::flockfile(f);
+    FileLock { f, need: true }
+}
+
 #[no_mangle]
 pub unsafe extern "C" fn fopen(filename: *const c_char, mode: *const c_char) -> *mut FILE {
     if filename.is_null() || mode.is_null() { ERRNO!() = EINVAL; return core::ptr::null_mut(); }
@@ -429,9 +506,13 @@ pub unsafe extern "C" fn fdopen(fd: c_int, mode: *const c_char) -> *mut FILE {
 pub unsafe extern "C" fn freopen(
     filename: *const c_char, mode: *const c_char, f: *mut FILE,
 ) -> *mut FILE {
-    fflush(f);
-    if (*f).pipe_pid > 0 { let _ = __stdio_close(f); }
+    {
+        let _lock = file_lock(f);
+        fflush(f);
+        if (*f).pipe_pid > 0 { let _ = __stdio_close(f); }
+    }
     if filename.is_null() {
+        let _lock = file_lock(f);
         let m = *mode;
         if m != b'r' as c_char && m != b'w' as c_char && m != b'a' as c_char {
             ERRNO!() = EINVAL;
@@ -452,7 +533,13 @@ pub unsafe extern "C" fn freopen(
         return f;
     }
     let new_f = fopen(filename, mode);
-    if new_f.is_null() { let _ = __stdio_close(f); return core::ptr::null_mut(); }
+    if new_f.is_null() {
+        let _lock = file_lock(f);
+        let _ = __stdio_close(f);
+        return core::ptr::null_mut();
+    }
+    ofl_lock();
+    let _lock = file_lock(f);
     if (*new_f).fd == (*f).fd {
         (*new_f).fd = -1;
     } else {
@@ -467,8 +554,9 @@ pub unsafe extern "C" fn freopen(
     (*f).wend = core::ptr::null_mut();
     (*f).lbf = (*new_f).lbf;
     (*f).pipe_pid = 0;
-    ofl_remove(new_f);
+    ofl_remove_locked(new_f);
     free(new_f as *mut c_void);
+    ofl_unlock();
     f
 }
 
@@ -478,12 +566,16 @@ pub unsafe extern "C" fn fclose(f: *mut FILE) -> c_int {
         ERRNO!() = EINVAL;
         return -1;
     }
+    ofl_lock();
+    let lock = file_lock(f);
     let r = fflush(f);
     let close_r = if let Some(close_fn) = (*f).close { close_fn(f) } else { 0 };
     let permanent = (*f).flags & F_PERM != 0;
     let allocated_buf = if (*f).flags & F_SVB != 0 { (*f).buf } else { core::ptr::null_mut() };
     let getln = (*f).getln_buf;
-    ofl_remove(f);
+    ofl_remove_locked(f);
+    drop(lock);
+    ofl_unlock();
     if !permanent {
         if !allocated_buf.is_null() { free(allocated_buf as *mut c_void); }
         if !getln.is_null() { free(getln as *mut c_void); }
@@ -502,6 +594,7 @@ pub unsafe extern "C" fn setvbuf(f: *mut FILE, buf: *mut c_char, mode: c_int, si
         ERRNO!() = EINVAL;
         return -1;
     }
+    let _lock = file_lock(f);
     fflush(f);
     (*f).rpos = core::ptr::null_mut();
     (*f).rend = core::ptr::null_mut();
@@ -548,16 +641,20 @@ pub unsafe extern "C" fn setbuffer(f: *mut FILE, buf: *mut c_char, size: usize) 
 pub unsafe extern "C" fn fflush(f: *mut FILE) -> c_int {
     if f.is_null() {
         let mut r = 0;
+        ofl_lock();
         let mut cur = OFL_HEAD;
         while !cur.is_null() {
             let next = (*cur).next;
+            let _lock = file_lock(cur);
             if !(*cur).wpos.is_null() && (*cur).wpos != (*cur).wbase {
                 if flush_buf(cur) != 0 { r = -1; }
             }
             cur = next;
         }
+        ofl_unlock();
         return r;
     }
+    let _lock = file_lock(f);
     if !(*f).wpos.is_null() && (*f).wpos != (*f).wbase {
         return flush_buf(f);
     }
@@ -572,22 +669,30 @@ pub unsafe extern "C" fn fflush(f: *mut FILE) -> c_int {
 pub unsafe extern "C" fn fwide(_f: *mut FILE, mode: c_int) -> c_int { mode }
 
 #[no_mangle]
-pub unsafe extern "C" fn feof(f: *mut FILE) -> c_int { if (*f)._eof != 0 { 1 } else { 0 } }
+pub unsafe extern "C" fn feof(f: *mut FILE) -> c_int {
+    let _lock = file_lock(f);
+    if (*f)._eof != 0 { 1 } else { 0 }
+}
 
 #[no_mangle]
 pub unsafe extern "C" fn ferror(f: *mut FILE) -> c_int {
+    let _lock = file_lock(f);
     if (*f)._err != 0 || (*f).flags & F_ERR != 0 { 1 } else { 0 }
 }
 
 #[no_mangle]
 pub unsafe extern "C" fn clearerr(f: *mut FILE) {
+    let _lock = file_lock(f);
     (*f)._eof = 0;
     (*f)._err = 0;
     (*f).flags &= !(F_EOF | F_ERR);
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn fileno(f: *mut FILE) -> c_int { (*f).fd }
+pub unsafe extern "C" fn fileno(f: *mut FILE) -> c_int {
+    let _lock = file_lock(f);
+    (*f).fd
+}
 
 // ============================================================
 // fseek / ftell / rewind / fseeko / ftello / fgetpos / fsetpos
@@ -605,6 +710,7 @@ pub unsafe extern "C" fn ftell(stream: *mut FILE) -> c_long {
 
 #[no_mangle]
 pub unsafe extern "C" fn rewind(stream: *mut FILE) {
+    let _lock = file_lock(stream);
     fseek(stream, 0, SEEK_SET);
     (*stream)._eof = 0;
     (*stream)._err = 0;
@@ -617,6 +723,7 @@ pub unsafe extern "C" fn fseeko(stream: *mut FILE, offset: i64, whence: c_int) -
         ERRNO!() = EINVAL;
         return -1;
     }
+    let _lock = file_lock(stream);
     let f = &mut *stream;
     let mut adj_offset = offset;
     if whence == SEEK_CUR {
@@ -657,6 +764,7 @@ pub unsafe extern "C" fn fseeko(stream: *mut FILE, offset: i64, whence: c_int) -
 
 #[no_mangle]
 pub unsafe extern "C" fn ftello(stream: *mut FILE) -> i64 {
+    let _lock = file_lock(stream);
     let f = &mut *stream;
     if f.flags & F_APP != 0 && !f.wpos.is_null() && f.wpos != f.wbase {
         if fflush(stream) != 0 { return -1; }
@@ -698,6 +806,7 @@ pub unsafe extern "C" fn fsetpos(stream: *mut FILE, pos: *const i64) -> c_int {
 
 #[no_mangle]
 pub unsafe extern "C" fn fgetc(stream: *mut FILE) -> c_int {
+    let _lock = file_lock(stream);
     let f = &mut *stream;
     if f.ungotten_count > 0 {
         f.ungotten_count -= 1;
@@ -748,6 +857,7 @@ pub unsafe extern "C" fn getchar() -> c_int { fgetc(stdin) }
 #[no_mangle]
 pub unsafe extern "C" fn ungetc(c: c_int, stream: *mut FILE) -> c_int {
     if c == -1 { return -1; }
+    let _lock = file_lock(stream);
     let f = &mut *stream;
     if f.ungotten_count >= UNGET as c_int { return -1; }
     f.ungotten[f.ungotten_count as usize] = c;
@@ -827,6 +937,7 @@ unsafe fn fgets_common(s: *mut c_char, max: usize, stream: *mut FILE, keep_newli
 #[no_mangle]
 pub unsafe extern "C" fn fgets(s: *mut c_char, n: c_int, stream: *mut FILE) -> *mut c_char {
     if n <= 0 { return null_mut(); }
+    let _lock = file_lock(stream);
     fgets_common(s, (n - 1) as usize, stream, true)
 }
 
@@ -834,6 +945,7 @@ pub unsafe extern "C" fn fgets(s: *mut c_char, n: c_int, stream: *mut FILE) -> *
 // convenience wrapper for legacy callers.
 #[no_mangle]
 pub unsafe extern "C" fn gets(s: *mut c_char) -> *mut c_char {
+    let _lock = file_lock(stdin);
     fgets_common(s, usize::MAX, stdin, false)
 }
 
@@ -848,6 +960,7 @@ static mut PERROR_BUF: [u8; PERROR_BUF_SIZE] = [0; PERROR_BUF_SIZE];
 
 #[no_mangle]
 pub unsafe extern "C" fn perror(msg: *const c_char) {
+    let _lock = file_lock(stderr);
     let fd = (*stderr).fd;
     if !msg.is_null() && *msg != 0 {
         let len = strlen(msg as *const c_char);
@@ -869,6 +982,7 @@ pub unsafe extern "C" fn fread(
         Some(v) => v,
         None => { ERRNO!() = EINVAL; return 0; }
     };
+    let _lock = file_lock(stream);
     let f = &mut *stream;
     if !stdio_toread(stream) { return 0; }
     let mut dest = ptr as *mut u8;
@@ -967,6 +1081,7 @@ pub unsafe extern "C" fn __overflow(f: *mut FILE, c: c_int) -> c_int {
 
 #[no_mangle]
 pub unsafe extern "C" fn puts(s: *const c_char) -> c_int {
+    let _lock = file_lock(stdout);
     let len = strlen(s as *const c_char);
     let _ = fwrite(s as *const c_void, 1, len, stdout);
     let _ = fwrite(b"\n".as_ptr() as *const c_void, 1, 1, stdout);
@@ -977,12 +1092,14 @@ pub unsafe extern "C" fn puts(s: *const c_char) -> c_int {
 
 #[no_mangle]
 pub unsafe extern "C" fn fputs(s: *const c_char, stream: *mut FILE) -> c_int {
+    let _lock = file_lock(stream);
     let len = strlen(s as *const c_char);
     fwrite(s as *const c_void, 1, len, stream) as c_int
 }
 
 #[no_mangle]
 pub unsafe extern "C" fn fputc(c: c_int, stream: *mut FILE) -> c_int {
+    let _lock = file_lock(stream);
     let f = &mut *stream;
     if f.wpos.is_null() || f.wpos >= f.wend {
         if __overflow(f, c) == -1 { return -1; }
@@ -1051,6 +1168,7 @@ pub unsafe extern "C" fn fwrite(
         Some(v) => v,
         None => { ERRNO!() = EINVAL; return 0; }
     };
+    let _lock = file_lock(stream);
     let n = fwritex(ptr as *const u8, total, stream);
     (n / size) as SizeT
 }

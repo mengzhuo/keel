@@ -1561,9 +1561,9 @@ pub unsafe extern "C" fn getsockopt(fd: i32, level: i32, optname: i32, optval: *
 pub unsafe extern "C" fn ftrylockfile(file: *mut FILE) -> i32 {
     if file.is_null() { return EINVAL; }
     if (*file).lock < 0 { return 0; }
-    let tid = sys_gettid() as c_int;
+    let tid = crate::current_tid_fast();
     let v = a_load(&raw const (*file).lock);
-    if v == tid {
+    if (v & !crate::FILE_LOCK_WAITERS) == tid {
         (*file).lockcount += 1;
         return 0;
     }

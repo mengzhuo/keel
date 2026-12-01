@@ -474,6 +474,7 @@ unsafe fn scan_buf_grow(buf: &mut *mut u8, cap: &mut usize, need: usize) -> bool
 
 #[no_mangle]
 pub unsafe extern "C" fn vfscanf(stream: *mut FILE, fmt: *const c_char, mut args: VaList) -> c_int {
+    let _lock = crate::file_lock(stream);
     let f = &mut *stream;
     let start_ungotten_count = f.ungotten_count as usize;
     let ungotten_saved = f.ungotten;
