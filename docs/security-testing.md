@@ -108,6 +108,26 @@ mask them out. `strnlen(s, SIZE_MAX)` wrapped `start + n` and returned
 passed with no bounds findings; the only observed difference was the C-locale
 UTF-8 behaviour recorded in `docs/limitations.md`.
 
+## Thread-safety stress
+
+`tests/fixtures/pthread_test.c` (driver `tests/pthread.rs`) checks two
+process-global paths under contention:
+
+- Two threads each draw 20000 values from `random()` after one `srandom()`;
+  the merged output must be the first 40000 values of the single-threaded
+  sequence.  The unlocked implementation fails this deterministically.
+- Two threads format 2000 lines each into one `FILE`; every line must remain
+  intact and none may be lost.  `fprintf()` is one locked call, so the
+  unlocked implementation interleaves its literal and conversion writes.
+  A third thread calls `fflush(NULL)` concurrently, and a fourth holds the
+  stream lock across a `fork()`; the child must find the lock reset and be
+  able to acquire it.
+
+`tests/allocator.rs` and the `pthread` fixtures also cover fork with live
+threads, Thread-slot reuse, detached joins, mutex/cond/rwlock/barrier and
+thread-local storage.  These are targeted stress tests, not a proof of
+correctness for every libc object.
+
 ## Supply chain
 
 - `deny.toml` + `scripts/audit-deps.sh` (cargo-deny/cargo-audit)

@@ -40,6 +40,11 @@ regressions.  It is not an exhaustive security review.
 - **`getaddrinfo` and `getnameinfo` serialize on a resolver lock.**  The
   public APIs are thread-safe, but concurrent calls are serialized while
   they use the legacy non-reentrant `/etc/hosts` and service helpers.
+- **`fork()` resets the allocator, random and stdio locks, not every
+  subsystem lock.**  If another thread is inside `getaddrinfo`, AIO or
+  `sem_open` at the moment of `fork()`, the child can still block on that
+  module's unreset lock.  Portable multithreaded programs should follow
+  `fork()` with `exec` in the child.
 - **`malloc`/`free` are not async-signal-safe.**  The per-thread small-object
   cache uses a per-thread busy flag so a signal handler falls back to the
   global free lists instead of racing a half-updated cache, but allocation
@@ -53,11 +58,12 @@ regressions.  It is not an exhaustive security review.
   the flag.  A reused Thread slot is flushed under the allocator shard lock
   in `pthread_create()`, so allocating from a signal handler during thread
   creation can still spin.
-- **stdio locking is caller-managed.**  `fgetc`, `fputc`, `fread`, `fwrite`
-  and the other buffered I/O functions neither take nor honor the `FILE`
-  lock.  `flockfile`/`funlockfile` exist as ABI entry points, but they do
-  not protect against these functions, so applications must serialize a
-  shared stream with their own mutex.
+- **stdio locks are per-stream.**  `fgetc`, `fputc`, `fread`, `fwrite`,
+  `fgets`, `getline`, `printf`/`scanf` and their wide equivalents take the
+  recursive `FILE` lock, shared with `flockfile`/`funlockfile`.  `fopen`,
+  `fclose` and `fflush(NULL)` also serialize the open-file list.  A `FILE`
+  must not be closed while another thread is still using it; that is the
+  same POSIX rule as for any other implementation.
 - **`lrand48()` and the rest of the `*rand48` family are process-global.**
   musl does not lock this state either, so callers must serialize those
   functions themselves.  `random`/`srandom`/`initstate`/`setstate` are

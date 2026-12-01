@@ -225,6 +225,11 @@ masks after a buffer ending on a page boundary read into the next page; it
 never crosses a page or returns a match outside the requested range.  This
 is a correctness constraint on the vector loop, not a benchmark trade-off.
 
+Per-stream stdio locking is skipped while the process is single-threaded and
+costs one uncontended atomic pair per call after `pthread_create()`:
+`fputc` measures about 4 ns versus musl's 3 ns in the same benchmark, while
+512-byte `fwrite`, `fprintf` and `fputs` remain faster than musl.
+
 ## Remaining gaps
 
 - **`regexec`, ~2.1x on a tiny match.** The security audit's empty-match
