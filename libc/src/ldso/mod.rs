@@ -2499,6 +2499,40 @@ unsafe fn tls_sym_offset(obj_idx: usize, sym_idx: usize) -> u64 {
     u64::from_le_bytes(core::ptr::read_unaligned(sym_entry.add(8) as *const [u8; 8]))
 }
 
+/// True when a newly loaded object has a static-TLS (initial-exec) relocation
+/// whose definition lives in a post-startup module.  musl rejects this case;
+/// accepting it would compute an offset that older threads cannot use.
+unsafe fn has_dynamic_initial_exec(first_new: usize) -> bool {
+    for i in first_new..LOADED_COUNT {
+        let (base, rela_off, rela_sz, jmprel_off, jmprel_sz, _, _) = relocation_info(i);
+        for (off, sz) in [(rela_off, rela_sz), (jmprel_off, jmprel_sz)] {
+            if sz == 0 {
+                continue;
+            }
+            let table = (base + off) as *const u8;
+            let count = sz as usize / RELA_ENT_SIZE;
+            for k in 0..count {
+                let rela = read_rela(table.add(k * RELA_ENT_SIZE));
+                let r_type = rela.r_info & 0xffffffff;
+                let r_sym_idx = (rela.r_info >> 32) as usize;
+                let is_tprel = r_type == R_TPREL64;
+                #[cfg(target_arch = "aarch64")]
+                let is_tprel = is_tprel
+                    || r_type == R_AARCH64_TLSLE_ADD_TPREL_HI12
+                    || r_type == R_AARCH64_TLSLE_ADD_TPREL_LO12
+                    || r_type == R_AARCH64_TLSLE_ADD_TPREL_LO12_NC;
+                if is_tprel {
+                    let (module, _) = resolve_tls_symbol(i, r_sym_idx);
+                    if module >= STATIC_TLS_COUNT {
+                        return true;
+                    }
+                }
+            }
+        }
+    }
+    false
+}
+
 unsafe fn tls_tprel_offset(obj_idx: usize, sym_idx: usize, addend: i64) -> i64 {
     let (module, sym_off) = resolve_tls_symbol(obj_idx, sym_idx);
     let off_in_mod = sym_off as i64 + addend;
@@ -3640,6 +3674,15 @@ pub unsafe extern "C" fn __ldso_dlopen(filename: *const u8, flags: i32) -> *mut 
     }
     if make_global {
         promote_global(idx);
+    }
+
+    // musl refuses an initial-exec TLS relocation that resolves to a module
+    // loaded after startup: the static offset is not valid in threads that
+    // already exist.  Detect it before assigning TLS or relocating anything.
+    if has_dynamic_initial_exec(first_new) {
+        rollback_loaded(first_new);
+        set_dlerror(b"dlopen: initial-exec TLS resolves to dynamic definition\0");
+        return core::ptr::null_mut();
     }
 
     // TLS layout must be installed before relocations: aarch64/riscv TPOFF
