@@ -656,6 +656,7 @@ struct Thread {
     cancel: c_int,
     cancel_state: c_int,
     cancel_type: c_int,
+    timer_id: c_int,
     user_fn: usize,
     user_arg: *mut c_void,
     stack: *mut u8,
@@ -687,6 +688,7 @@ static mut THREADS: [Thread; THREAD_CHUNK] = [Thread {
     cancel: 0,
     cancel_state: PTHREAD_CANCEL_ENABLE,
     cancel_type: PTHREAD_CANCEL_DEFERRED,
+    timer_id: -1,
     user_fn: 0,
     user_arg: core::ptr::null_mut(),
     stack: core::ptr::null_mut(),
@@ -1063,6 +1065,7 @@ unsafe fn init_thread_slot(slot: *mut Thread, me: c_int) {
     (*slot).cancel = 0;
     (*slot).cancel_state = PTHREAD_CANCEL_ENABLE;
     (*slot).cancel_type = PTHREAD_CANCEL_DEFERRED;
+    (*slot).timer_id = -1;
     (*slot).cancelbuf = core::ptr::null_mut();
     core::ptr::write_bytes((*slot).tsd.as_mut_ptr(), 0, PTHREAD_KEYS_MAX);
     (*slot).robust_list.list.next = core::ptr::null_mut();

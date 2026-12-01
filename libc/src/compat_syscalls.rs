@@ -5,29 +5,211 @@
 // timer/clock functions
 // ============================================================
 
-#[no_mangle]
-pub unsafe extern "C" fn timer_create(clockid: i32, sevp: *mut core::ffi::c_void, timerid: *mut i32) -> i32 {
-    syscall_ret(<Arch as Syscalls>::syscall3(SYS_TIMER_CREATE, clockid as i64, sevp as i64, timerid as i64)) as i32
+const SIGTIMER: c_int = 33;
+const SIG_BLOCK_V: c_int = 0;
+
+const SI_TIMER_V: c_int = -2;
+
+#[repr(C)]
+struct KSigEvent {
+    value: usize,
+    signo: c_int,
+    notify: c_int,
+    tid: c_int,
+}
+
+#[repr(C)]
+struct TimerStart {
+    ready: sem_t,
+    go: sem_t,
+    func: usize,
+    value: usize,
+}
+
+static TIMER_SIG_INIT: AtomicI32 = AtomicI32::new(0);
+
+unsafe extern "C" fn timer_sig_handler(_sig: c_int, _info: *mut siginfo_t, _ctx: *mut c_void) {}
+
+unsafe extern "C" fn timer_thread(arg: *mut c_void) -> *mut c_void {
+    let a = &mut *(arg as *mut TimerStart);
+    let func = a.func;
+    let value = a.value;
+    let mask: SigSetT = 1u64 << (SIGTIMER - 1);
+    let _ = sys_rt_sigprocmask(SIG_BLOCK_V, &mask, core::ptr::null_mut(), 8);
+    sem_post(&mut a.ready);
+    sem_wait(&mut a.go);
+    let me = crate::pthread_self() as *mut Thread;
+    loop {
+        let mut info: siginfo_t = core::mem::zeroed();
+        if sigwaitinfo(&mask, &mut info) < 0 {
+            continue;
+        }
+        if info.si_code == SI_TIMER_V && func != 0 {
+            let f: unsafe extern "C" fn(usize) = core::mem::transmute(func);
+            f(value);
+        }
+        let id = (*me).timer_id;
+        if id < 0 {
+            let real = (id & i32::MAX) as i64;
+            if real > 0 {
+                let _ = <Arch as Syscalls>::syscall1(SYS_TIMER_DELETE, real);
+            }
+            break;
+        }
+    }
+    core::ptr::null_mut()
+}
+
+unsafe fn timer_kernel_id(t: *mut c_void) -> i64 {
+    if (t as isize) < 0 {
+        let td = ((t as usize) << 1) as *mut Thread;
+        ((*td).timer_id & i32::MAX) as i64
+    } else {
+        t as usize as i64
+    }
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn timer_delete(timerid: i32) -> i32 {
-    syscall_ret(<Arch as Syscalls>::syscall1(SYS_TIMER_DELETE, timerid as i64)) as i32
+pub unsafe extern "C" fn timer_create(
+    clockid: i32,
+    sevp: *mut core::ffi::c_void,
+    timerid: *mut *mut core::ffi::c_void,
+) -> i32 {
+    if timerid.is_null() {
+        ERRNO!() = EINVAL;
+        return -1;
+    }
+    *timerid = core::ptr::null_mut();
+    let notify = if sevp.is_null() {
+        0
+    } else {
+        (*(sevp as *const crate::SigEvent)).sigev_notify
+    };
+    if notify != crate::SIGEV_THREAD_V {
+        let mut k: KSigEvent = core::mem::zeroed();
+        let kp = if sevp.is_null() {
+            core::ptr::null()
+        } else {
+            let ev = &*(sevp as *const crate::SigEvent);
+            k.value = ev.sigev_value;
+            k.signo = ev.sigev_signo;
+            k.notify = ev.sigev_notify;
+            if ev.sigev_notify == 4 {
+                k.tid = core::ptr::read_unaligned(ev.sigev_un.as_ptr() as *const c_int);
+            }
+            &k as *const KSigEvent
+        };
+        let r = <Arch as Syscalls>::syscall3(
+            SYS_TIMER_CREATE,
+            clockid as i64,
+            kp as i64,
+            timerid as i64,
+        );
+        return syscall_ret(r) as i32;
+    }
+
+    if TIMER_SIG_INIT
+        .compare_exchange(0, 1, Ordering::AcqRel, Ordering::Acquire)
+        .is_ok()
+    {
+        let sa = crate::sigaction {
+            sa_handler: timer_sig_handler as *const () as usize,
+            sa_mask: [0; 16],
+            sa_flags: (crate::SA_SIGINFO | crate::SA_RESTART) as c_int,
+            sa_restorer: 0,
+        };
+        let _ = crate::sigaction(SIGTIMER, &sa, core::ptr::null_mut());
+    }
+
+    let ev = &*(sevp as *const crate::SigEvent);
+    let mut start = TimerStart {
+        ready: core::mem::zeroed(),
+        go: core::mem::zeroed(),
+        func: core::ptr::read_unaligned(ev.sigev_un.as_ptr() as *const usize),
+        value: ev.sigev_value,
+    };
+    sem_init(&mut start.ready, 0, 0);
+    sem_init(&mut start.go, 0, 0);
+    let attrs = core::ptr::read_unaligned(ev.sigev_un.as_ptr().add(8) as *const usize);
+    let mut attr: pthread_attr_t = if attrs != 0 {
+        core::ptr::read(attrs as *const pthread_attr_t)
+    } else {
+        core::mem::zeroed()
+    };
+    if attrs == 0 {
+        pthread_attr_init(&mut attr);
+    }
+    pthread_attr_setdetachstate(&mut attr, 1);
+    let mut td: PthreadT = 0;
+    let r = pthread_create(
+        &mut td,
+        &attr,
+        timer_thread as *const () as usize,
+        &mut start as *mut TimerStart as *mut c_void,
+    );
+    if r != 0 {
+        ERRNO!() = r;
+        return -1;
+    }
+    sem_wait(&mut start.ready);
+
+    let thread = td as *mut Thread;
+    let k = KSigEvent {
+        value: 0,
+        signo: SIGTIMER,
+        notify: 4, // SIGEV_THREAD_ID
+        tid: (*thread).tid,
+    };
+    let r = <Arch as Syscalls>::syscall3(
+        SYS_TIMER_CREATE,
+        clockid as i64,
+        &k as *const KSigEvent as i64,
+        timerid as i64,
+    );
+    let err = if r < 0 { (-r) as c_int } else { 0 };
+    (*thread).timer_id = if err == 0 {
+        core::ptr::read_unaligned(timerid as *const i32)
+    } else {
+        -1
+    };
+    sem_post(&mut start.go);
+    if err != 0 {
+        ERRNO!() = err;
+        return -1;
+    }
+    // Encode the helper Thread pointer: the sign bit distinguishes it from a
+    // kernel timer id and the low bit of the aligned pointer is available.
+    *timerid = ((1usize << (usize::BITS - 1)) | (thread as usize >> 1)) as *mut c_void;
+    0
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn timer_settime(timerid: i32, flags: i32, new_value: *const core::ffi::c_void, old_value: *mut core::ffi::c_void) -> i32 {
-    syscall_ret(<Arch as Syscalls>::syscall4(SYS_TIMER_SETTIME, timerid as i64, flags as i64, new_value as i64, old_value as i64)) as i32
+pub unsafe extern "C" fn timer_delete(timerid: *mut core::ffi::c_void) -> i32 {
+    if (timerid as isize) < 0 {
+        let td = ((timerid as usize) << 1) as *mut Thread;
+        (*td).timer_id |= i32::MIN;
+        let _ = crate::tgkill(crate::getpid(), (*td).tid, SIGTIMER);
+        return 0;
+    }
+    syscall_ret(<Arch as Syscalls>::syscall1(SYS_TIMER_DELETE, timerid as usize as i64)) as i32
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn timer_gettime(timerid: i32, curr_value: *mut core::ffi::c_void) -> i32 {
-    syscall_ret(<Arch as Syscalls>::syscall2(SYS_TIMER_GETTIME, timerid as i64, curr_value as i64)) as i32
+pub unsafe extern "C" fn timer_settime(timerid: *mut core::ffi::c_void, flags: i32, new_value: *const core::ffi::c_void, old_value: *mut core::ffi::c_void) -> i32 {
+    let id = timer_kernel_id(timerid);
+    syscall_ret(<Arch as Syscalls>::syscall4(SYS_TIMER_SETTIME, id, flags as i64, new_value as i64, old_value as i64)) as i32
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn timer_getoverrun(timerid: i32) -> i32 {
-    syscall_ret(<Arch as Syscalls>::syscall1(SYS_TIMER_GETOVERRUN, timerid as i64)) as i32
+pub unsafe extern "C" fn timer_gettime(timerid: *mut core::ffi::c_void, curr_value: *mut core::ffi::c_void) -> i32 {
+    let id = timer_kernel_id(timerid);
+    syscall_ret(<Arch as Syscalls>::syscall2(SYS_TIMER_GETTIME, id, curr_value as i64)) as i32
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn timer_getoverrun(timerid: *mut core::ffi::c_void) -> i32 {
+    let id = timer_kernel_id(timerid);
+    syscall_ret(<Arch as Syscalls>::syscall1(SYS_TIMER_GETOVERRUN, id)) as i32
 }
 
 #[no_mangle]
