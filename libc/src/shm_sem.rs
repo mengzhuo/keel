@@ -33,6 +33,10 @@ unsafe fn semtab_unlock() {
     SEMTAB_LOCK.store(0, Ordering::Release);
 }
 
+pub(crate) unsafe fn sem_after_fork() {
+    SEMTAB_LOCK.store(0, Ordering::Release);
+}
+
 // Validate shm/sem name and construct /dev/shm/<name> path.
 // Returns path length or -1 with ERRNO set.
 unsafe fn shm_mapname(name: *const c_char, buf: *mut u8) -> c_int {

@@ -30,6 +30,15 @@ unsafe fn name_unlock() {
     spinlock_unlock(&raw mut NAME_LOCK, &raw mut NAME_WAITERS);
 }
 
+/// The child of fork() keeps only the forking thread; a lock held by a
+/// vanished resolver caller must not strand the child.
+pub(crate) unsafe fn resolver_after_fork() {
+    NAME_LOCK = 0;
+    NAME_WAITERS = 0;
+    RESOLV_INIT_LOCK = 0;
+    RESOLV_INIT_WAITERS = 0;
+}
+
 unsafe fn resolv_ensure() {
     if RESOLV_PARSED.load(Ordering::Acquire) {
         return;
@@ -363,6 +372,129 @@ const DNS_RR_RDATA_OFF: usize = 10;
 const DNS_CLASS_IN: u16 = 1;
 const DNS_TYPE_A: u16 = 1;
 const DNS_TYPE_AAAA: u16 = 28;
+
+/// Parse an A/AAAA answer into caller-owned storage.  Unlike
+/// host_from_answer() this touches no static HOST_* buffers, so getaddrinfo()
+/// can run DNS lookups concurrently.
+unsafe fn host_from_answer_into(
+    answer: *const u8,
+    len: c_int,
+    af: c_int,
+    out_addr: *mut u8,
+    out_len: *mut usize,
+    out_name: *mut c_char,
+    name_cap: usize,
+    name: *const c_char,
+) -> bool {
+    if (len as usize) < DNS_HDR_LEN { return false; }
+    let msg = match InBuf::new(answer, len as usize) {
+        Some(msg) => msg,
+        None => return false,
+    };
+    let qd = match msg.peek_u16_be(DNS_QDCOUNT_OFF) {
+        Some(v) => v as usize,
+        None => return false,
+    };
+    let an = match msg.peek_u16_be(DNS_ANCOUNT_OFF) {
+        Some(v) => v as usize,
+        None => return false,
+    };
+    let mut p = DNS_HDR_LEN;
+    for _ in 0..qd {
+        p = match dns_skip_name(&msg, p) {
+            Some(v) => v,
+            None => return false,
+        };
+        p = match p.checked_add(DNS_QUESTION_LEN) {
+            Some(v) if v <= msg.len() => v,
+            _ => return false,
+        };
+    }
+    let want_type: u16 = if af == AF_INET6 { DNS_TYPE_AAAA } else { DNS_TYPE_A };
+    let want_len = if af == AF_INET6 { 16 } else { 4 };
+    for _ in 0..an {
+        p = match dns_skip_name(&msg, p) {
+            Some(v) => v,
+            None => break,
+        };
+        let typ = match msg.peek_u16_be(p + DNS_RR_TYPE_OFF) {
+            Some(v) => v,
+            None => break,
+        };
+        let class = match msg.peek_u16_be(p + DNS_RR_CLASS_OFF) {
+            Some(v) => v,
+            None => break,
+        };
+        let rdlen = match msg.peek_u16_be(p + DNS_RR_RDLEN_OFF) {
+            Some(v) => v as usize,
+            None => break,
+        };
+        let rdata_off = match p.checked_add(DNS_RR_RDATA_OFF) {
+            Some(v) => v,
+            None => break,
+        };
+        let rdata = match msg.slice_at(rdata_off, rdlen) {
+            Some(v) => v,
+            None => break,
+        };
+        if typ == want_type && class == DNS_CLASS_IN && rdata.len() == want_len {
+            core::ptr::copy_nonoverlapping(rdata.as_ptr(), out_addr, want_len);
+            *out_len = want_len;
+            let n = crate::strlen(name);
+            let l = core::cmp::min(n, name_cap.saturating_sub(1));
+            core::ptr::copy_nonoverlapping(name, out_name, l);
+            *out_name.add(l) = 0;
+            H_ERRNO!() = 0;
+            return true;
+        }
+        p = match rdata_off.checked_add(rdlen) {
+            Some(v) => v,
+            None => break,
+        };
+    }
+    false
+}
+
+/// Reentrant name lookup used by getaddrinfo(): DNS uses only local buffers
+/// and the resolver configuration is read-only after resolv_ensure().
+pub(crate) unsafe fn dns_lookup_into(
+    name: *const c_char,
+    af: c_int,
+    out_addr: *mut u8,
+    out_len: *mut usize,
+    out_name: *mut c_char,
+    name_cap: usize,
+) -> bool {
+    if name.is_null() || name_cap == 0 {
+        H_ERRNO!() = HOST_NOT_FOUND;
+        return false;
+    }
+    let mut addr = [0u8; 16];
+    let addrlen = if af == AF_INET6 { 16 } else { 4 };
+    if inet_pton(af, name, addr.as_mut_ptr() as *mut c_void) == 1 {
+        core::ptr::copy_nonoverlapping(addr.as_ptr(), out_addr, addrlen);
+        *out_len = addrlen;
+        let n = crate::strlen(name);
+        let l = core::cmp::min(n, name_cap - 1);
+        core::ptr::copy_nonoverlapping(name, out_name, l);
+        *out_name.add(l) = 0;
+        H_ERRNO!() = 0;
+        return true;
+    }
+    let mut answer = [0u8; 512];
+    let qtype = if af == AF_INET6 { 28 } else { 1 };
+    let r = res_query(name, 1, qtype, answer.as_mut_ptr(), answer.len() as c_int);
+    if r < 0 {
+        if H_ERRNO!() == 0 { H_ERRNO!() = TRY_AGAIN; }
+        return false;
+    }
+    if host_from_answer_into(answer.as_ptr(), r, af, out_addr, out_len, out_name, name_cap, name) {
+        true
+    } else {
+        H_ERRNO!() = HOST_NOT_FOUND;
+        false
+    }
+}
 
 unsafe fn host_from_answer(answer: *const u8, len: c_int, af: c_int) -> *mut HostEnt {
     if (len as usize) < DNS_HDR_LEN { return core::ptr::null_mut(); }

@@ -52,6 +52,10 @@ unsafe fn aio_unlock() {
     AIO_LOCK.store(0, Ordering::Release);
 }
 
+pub(crate) unsafe fn aio_after_fork() {
+    AIO_LOCK.store(0, Ordering::Release);
+}
+
 unsafe fn aio_alloc() -> *mut AioSlot {
     let slot = if AIO_FREE.is_null() {
         crate::malloc(core::mem::size_of::<AioSlot>()) as *mut AioSlot
