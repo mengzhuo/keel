@@ -58,11 +58,10 @@ regressions.  It is not an exhaustive security review.
   lock.  `flockfile`/`funlockfile` exist as ABI entry points, but they do
   not protect against these functions, so applications must serialize a
   shared stream with their own mutex.
-- **`random()` state is not locked.**  `random`, `srandom`, `initstate` and
-  `setstate` share process-global state without a lock; musl serializes the
-  same state.  Callers must serialize these functions themselves.
-  `lrand48()` and the rest of the `*rand48` family are process-global in
-  musl too and have the same caller-serialization requirement.
+- **`lrand48()` and the rest of the `*rand48` family are process-global.**
+  musl does not lock this state either, so callers must serialize those
+  functions themselves.  `random`/`srandom`/`initstate`/`setstate` are
+  serialized by keel with a spin lock, matching musl.
 
 ## Locale and wide characters
 

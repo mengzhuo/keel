@@ -3,9 +3,33 @@
 
 // ============================================================
 // random / srandom / initstate / setstate (BSD lagged fibonacci)
-// musl serializes the process-global state with a lock; keel currently
-// does not, so concurrent callers must provide their own serialization.
+// musl serializes the process-global state with a lock; do the same so
+// concurrent callers observe one sequence instead of racing the state.
 // ============================================================
+
+static RANDOM_LOCK: AtomicI32 = AtomicI32::new(0);
+
+#[inline]
+unsafe fn random_lock() {
+    while RANDOM_LOCK
+        .compare_exchange_weak(0, 1, Ordering::Acquire, Ordering::Relaxed)
+        .is_err()
+    {
+        core::hint::spin_loop();
+    }
+}
+
+#[inline]
+unsafe fn random_unlock() {
+    RANDOM_LOCK.store(0, Ordering::Release);
+}
+
+// The child of fork() keeps only the forking thread.  A lock held by a
+// vanished thread would deadlock forever, so reset it like musl's fork
+// lock list; the generator state itself is inherited as usual.
+pub(crate) unsafe fn random_after_fork() {
+    RANDOM_LOCK.store(0, Ordering::Release);
+}
 
 static mut RANDOM_INIT: [u32; 32] = [
     0x00000000,0x5851f42d,0xc0b18ccf,0xcbb5f646,
@@ -60,12 +84,15 @@ unsafe fn random_srandom_inner(seed: u32) {
 
 #[no_mangle]
 pub unsafe extern "C" fn srandom(seed: c_uint) {
+    random_lock();
     random_srandom_inner(seed);
+    random_unlock();
 }
 
 #[no_mangle]
 pub unsafe extern "C" fn initstate(seed: c_uint, state: *mut c_char, size: usize) -> *mut c_char {
     if size < 8 { return core::ptr::null_mut(); }
+    random_lock();
     let old = random_savestate();
     RANDOM_N = if size < 32 { 0 }
         else if size < 64 { 7 }
@@ -75,18 +102,22 @@ pub unsafe extern "C" fn initstate(seed: c_uint, state: *mut c_char, size: usize
     RANDOM_X = (state as *mut u32).add(1);
     random_srandom_inner(seed);
     random_savestate();
+    random_unlock();
     old as *mut c_char
 }
 
 #[no_mangle]
 pub unsafe extern "C" fn setstate(state: *mut c_char) -> *mut c_char {
+    random_lock();
     let old = random_savestate();
     random_loadstate(state as *mut u32);
+    random_unlock();
     old as *mut c_char
 }
 
 #[no_mangle]
 pub unsafe extern "C" fn random() -> c_long {
+    random_lock();
     let k: c_long;
     if RANDOM_N == 0 {
         *RANDOM_X = random_lcg31(*RANDOM_X);
@@ -99,6 +130,7 @@ pub unsafe extern "C" fn random() -> c_long {
         RANDOM_J += 1;
         if RANDOM_J == RANDOM_N { RANDOM_J = 0; }
     }
+    random_unlock();
     k
 }
 

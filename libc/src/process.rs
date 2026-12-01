@@ -118,6 +118,7 @@ pub unsafe extern "C" fn fork() -> c_int {
     if ret == 0 {
         allocator_after_fork();
         thread_allocator_after_fork();
+        random_after_fork();
         __fork_handler(1);
     } else {
         __fork_handler(0);
