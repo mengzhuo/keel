@@ -76,6 +76,7 @@ fn dlopen_rejects_dynamic_initial_exec_tls() {
         .args([
             "-fPIE",
             "-pie",
+            "-pthread",
             "-I",
             manifest_dir.join("include").to_str().unwrap(),
             "-Wl,--dynamic-linker",

@@ -2500,8 +2500,8 @@ unsafe fn tls_sym_offset(obj_idx: usize, sym_idx: usize) -> u64 {
 }
 
 /// True when a newly loaded object has a static-TLS (initial-exec) relocation
-/// whose definition lives in a post-startup module.  musl rejects this case;
-/// accepting it would compute an offset that older threads cannot use.
+/// whose definition lives in a post-startup module.  Accepting it is safe only
+/// while no other thread exists; older threads cannot use the new offset.
 unsafe fn has_dynamic_initial_exec(first_new: usize) -> bool {
     for i in first_new..LOADED_COUNT {
         let (base, rela_off, rela_sz, jmprel_off, jmprel_sz, _, _) = relocation_info(i);
@@ -3676,10 +3676,12 @@ pub unsafe extern "C" fn __ldso_dlopen(filename: *const u8, flags: i32) -> *mut 
         promote_global(idx);
     }
 
-    // musl refuses an initial-exec TLS relocation that resolves to a module
-    // loaded after startup: the static offset is not valid in threads that
-    // already exist.  Detect it before assigning TLS or relocating anything.
-    if has_dynamic_initial_exec(first_new) {
+    // If other threads already exist, an initial-exec relocation that
+    // resolves to a post-startup module has no valid static offset in them;
+    // reject before assigning TLS or relocating anything.  With no other
+    // thread, the forking/main thread can be extended and all later threads
+    // are created from the new layout, so keep supporting the module.
+    if crate::ACTIVE_THREADS.load(Ordering::Acquire) > 1 && has_dynamic_initial_exec(first_new) {
         rollback_loaded(first_new);
         set_dlerror(b"dlopen: initial-exec TLS resolves to dynamic definition\0");
         return core::ptr::null_mut();
