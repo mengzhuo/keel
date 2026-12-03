@@ -31,11 +31,14 @@ regressions.  It is not an exhaustive security review.
 ## Threading
 
 - **`dlopen()` rejects initial-exec TLS that resolves to a post-startup
-  module.**  The static TP offset cannot be made valid in threads that
-  already exist, so `dlopen` fails with `initial-exec TLS resolves to a
-  dynamic definition`.  This matches musl; glibc instead reserves a static
-  TLS surplus so such modules can load.  Global-dynamic and TLSDESC TLS are
-  unaffected and work in threads created before the load.
+  module once another thread exists.**  The main thread's block can still be
+  extended while the process is single-threaded, and threads created after
+  the load use the new layout; after that, the static TP offset cannot be
+  fixed in existing threads, so `dlopen` fails with `initial-exec TLS
+  resolves to a dynamic definition`.  musl rejects the module in all cases;
+  glibc reserves a static TLS surplus so it can always load.  Global-dynamic
+  and TLSDESC TLS are unaffected and work in threads created before the
+  load.
 - **`/etc/hosts` and service-database lookups serialize on a resolver lock.**
   DNS queries and reverse lookups run concurrently; only the short static
   `/etc/hosts` and `/etc/services` parses are serialized, so this is a
