@@ -510,6 +510,33 @@ pub unsafe extern "C" fn strstr(haystack: *const u8, needle: *const u8) -> *mut 
     if *needle.add(1) == 0 {
         return h as *mut u8;
     }
+    // The two-way preprocessing (byteset, shift table, maximal suffix) costs
+    // more than a direct scan for a short needle.  Keep the linear scan
+    // bounded to needles of at most eight bytes.
+    let mut nl = 2usize;
+    while nl <= 8 && *needle.add(nl) != 0 {
+        nl += 1;
+    }
+    if nl <= 8 {
+        let mut p = h;
+        loop {
+            let mut i = 0usize;
+            while i < nl && *p.add(i) != 0 && *p.add(i) == *needle.add(i) {
+                i += 1;
+            }
+            if i == nl {
+                return p as *mut u8;
+            }
+            if *p.add(i) == 0 {
+                return null_mut();
+            }
+            p = p.add(1);
+            p = strchrnul(p as *const c_char, *needle as c_int) as *const u8;
+            if *p == 0 {
+                return null_mut();
+            }
+        }
+    }
     twoway_strstr(h, needle)
 }
 
