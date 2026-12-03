@@ -249,11 +249,13 @@ struct LoadedObject {
     dep_count: usize,
     dep_cap: usize,
     deps: *mut usize,
+    deps_inline: [usize; 4],
     rpath: *const u8,
     rpath_len: usize,
     nodelete: bool,
     name: *mut u8,
     name_cap: usize,
+    name_inline: [u8; 64],
 }
 
 const EMPTY_OBJ: LoadedObject = LoadedObject {
@@ -292,18 +294,31 @@ const EMPTY_OBJ: LoadedObject = LoadedObject {
     dep_count: 0,
     dep_cap: 0,
     deps: core::ptr::null_mut(),
+    deps_inline: [0; 4],
     rpath: core::ptr::null(),
     rpath_len: 0,
     nodelete: false,
     name: core::ptr::null_mut(),
     name_cap: 0,
+    name_inline: [0; 64],
 };
 
 // The object table keeps stable indices but grows by mmap'ing a larger
 // array and copying; dependencies use the same stable indices.
+const INLINE_LOADED_CAP: usize = 16;
 static mut LOADED: *mut *mut LoadedObject = core::ptr::null_mut();
 static mut LOADED_CAP: usize = 0;
 static mut LOADED_COUNT: usize = 0;
+// Normal startup has fewer than INLINE_LOADED_CAP objects; keeping the
+// object/TLS arrays in BSS avoids five mmap+munmap pairs per exec.
+static mut LOADED_INLINE: [*mut LoadedObject; INLINE_LOADED_CAP] =
+    [core::ptr::null_mut(); INLINE_LOADED_CAP];
+static mut TLS_OFF_INLINE: [usize; INLINE_LOADED_CAP] = [0; INLINE_LOADED_CAP];
+static mut TLS_FILESZ_INLINE: [u64; INLINE_LOADED_CAP] = [0; INLINE_LOADED_CAP];
+static mut TLS_MEMSZ_INLINE: [u64; INLINE_LOADED_CAP] = [0; INLINE_LOADED_CAP];
+static mut TLS_IMAGE_INLINE: [*const u8; INLINE_LOADED_CAP] =
+    [core::ptr::null(); INLINE_LOADED_CAP];
+static mut LOADED_HEAP: bool = false;
 
 static mut TLS_TOTAL_SIZE: usize = 0;
 static mut TLS_LAYOUT_OFFSET: *mut usize = core::ptr::null_mut();
@@ -311,6 +326,10 @@ static mut TLS_FILESZ: *mut u64 = core::ptr::null_mut();
 static mut TLS_MEMSZ: *mut u64 = core::ptr::null_mut();
 static mut TLS_IMAGE: *mut *const u8 = core::ptr::null_mut();
 static mut TLS_MODULE_COUNT: usize = 0;
+const BOOT_TLS_SIZE: usize = 16 * 1024;
+#[repr(align(4096))]
+struct BootTls([u8; BOOT_TLS_SIZE]);
+static mut BOOT_TLS: BootTls = BootTls([0; BOOT_TLS_SIZE]);
 // Modules whose offsets were fixed before the initial TLS block was built can
 // use the register-only static descriptor.  Modules loaded later may not fit
 // in every thread's block (threads created before the dlopen keep their old
@@ -372,6 +391,16 @@ unsafe fn ensure_loaded_capacity(need: usize) -> bool {
             None => return false,
         };
     }
+    if LOADED_CAP == 0 && cap <= INLINE_LOADED_CAP {
+        LOADED = core::ptr::addr_of_mut!(LOADED_INLINE) as *mut *mut LoadedObject;
+        TLS_LAYOUT_OFFSET = core::ptr::addr_of_mut!(TLS_OFF_INLINE) as *mut usize;
+        TLS_FILESZ = core::ptr::addr_of_mut!(TLS_FILESZ_INLINE) as *mut u64;
+        TLS_MEMSZ = core::ptr::addr_of_mut!(TLS_MEMSZ_INLINE) as *mut u64;
+        TLS_IMAGE = core::ptr::addr_of_mut!(TLS_IMAGE_INLINE) as *mut *const u8;
+        LOADED_CAP = cap;
+        LOADED_HEAP = false;
+        return true;
+    }
     let obj_bytes = match cap.checked_mul(core::mem::size_of::<*mut LoadedObject>()) {
         Some(n) => n,
         None => return false,
@@ -409,30 +438,32 @@ unsafe fn ensure_loaded_capacity(need: usize) -> bool {
     }
     if !LOADED.is_null() {
         core::ptr::copy_nonoverlapping(LOADED, new_loaded, LOADED_COUNT);
-        sys_munmap(
-            LOADED as *mut u8,
-            LOADED_CAP * core::mem::size_of::<*mut LoadedObject>(),
-        );
         core::ptr::copy_nonoverlapping(TLS_LAYOUT_OFFSET, new_off, LOADED_COUNT);
         core::ptr::copy_nonoverlapping(TLS_FILESZ, new_filesz, LOADED_COUNT);
         core::ptr::copy_nonoverlapping(TLS_MEMSZ, new_memsz, LOADED_COUNT);
         core::ptr::copy_nonoverlapping(TLS_IMAGE, new_image, LOADED_COUNT);
-        sys_munmap(
-            TLS_LAYOUT_OFFSET as *mut u8,
-            LOADED_CAP * core::mem::size_of::<usize>(),
-        );
-        sys_munmap(
-            TLS_FILESZ as *mut u8,
-            LOADED_CAP * core::mem::size_of::<u64>(),
-        );
-        sys_munmap(
-            TLS_MEMSZ as *mut u8,
-            LOADED_CAP * core::mem::size_of::<u64>(),
-        );
-        sys_munmap(
-            TLS_IMAGE as *mut u8,
-            LOADED_CAP * core::mem::size_of::<*const u8>(),
-        );
+        if LOADED_HEAP {
+            sys_munmap(
+                LOADED as *mut u8,
+                LOADED_CAP * core::mem::size_of::<*mut LoadedObject>(),
+            );
+            sys_munmap(
+                TLS_LAYOUT_OFFSET as *mut u8,
+                LOADED_CAP * core::mem::size_of::<usize>(),
+            );
+            sys_munmap(
+                TLS_FILESZ as *mut u8,
+                LOADED_CAP * core::mem::size_of::<u64>(),
+            );
+            sys_munmap(
+                TLS_MEMSZ as *mut u8,
+                LOADED_CAP * core::mem::size_of::<u64>(),
+            );
+            sys_munmap(
+                TLS_IMAGE as *mut u8,
+                LOADED_CAP * core::mem::size_of::<*const u8>(),
+            );
+        }
     }
     LOADED = new_loaded;
     TLS_LAYOUT_OFFSET = new_off;
@@ -440,11 +471,17 @@ unsafe fn ensure_loaded_capacity(need: usize) -> bool {
     TLS_MEMSZ = new_memsz;
     TLS_IMAGE = new_image;
     LOADED_CAP = cap;
+    LOADED_HEAP = true;
     true
 }
 
 unsafe fn ensure_dep_capacity(obj: *mut LoadedObject, need: usize) -> bool {
     if need <= (*obj).dep_cap {
+        return true;
+    }
+    if (*obj).dep_cap == 0 && need <= (*obj).deps_inline.len() {
+        (*obj).deps = (*obj).deps_inline.as_mut_ptr();
+        (*obj).dep_cap = (*obj).deps_inline.len();
         return true;
     }
     let mut cap = if (*obj).dep_cap == 0 {
@@ -465,10 +502,12 @@ unsafe fn ensure_dep_capacity(obj: *mut LoadedObject, need: usize) -> bool {
     }
     if !(*obj).deps.is_null() {
         core::ptr::copy_nonoverlapping((*obj).deps, deps, (*obj).dep_count);
-        sys_munmap(
-            (*obj).deps as *mut u8,
-            (*obj).dep_cap * core::mem::size_of::<usize>(),
-        );
+        if (*obj).deps != (*obj).deps_inline.as_mut_ptr() {
+            sys_munmap(
+                (*obj).deps as *mut u8,
+                (*obj).dep_cap * core::mem::size_of::<usize>(),
+            );
+        }
     }
     (*obj).deps = deps;
     (*obj).dep_cap = cap;
@@ -477,6 +516,11 @@ unsafe fn ensure_dep_capacity(obj: *mut LoadedObject, need: usize) -> bool {
 
 unsafe fn ensure_name_capacity(obj: *mut LoadedObject, need: usize) -> bool {
     if need <= (*obj).name_cap {
+        return true;
+    }
+    if (*obj).name_cap == 0 && need <= (*obj).name_inline.len() {
+        (*obj).name = (*obj).name_inline.as_mut_ptr();
+        (*obj).name_cap = (*obj).name_inline.len();
         return true;
     }
     let mut cap = if (*obj).name_cap == 0 {
@@ -496,19 +540,37 @@ unsafe fn ensure_name_capacity(obj: *mut LoadedObject, need: usize) -> bool {
     }
     if !(*obj).name.is_null() {
         core::ptr::copy_nonoverlapping((*obj).name, name, (*obj).name_cap);
-        sys_munmap((*obj).name, (*obj).name_cap);
+        if (*obj).name != (*obj).name_inline.as_mut_ptr() {
+            sys_munmap((*obj).name, (*obj).name_cap);
+        }
     }
     (*obj).name = name;
     (*obj).name_cap = cap;
     true
 }
 
+const INLINE_OBJECTS: usize = 8;
+static mut OBJECTS_INLINE: [LoadedObject; INLINE_OBJECTS] = [const { EMPTY_OBJ }; INLINE_OBJECTS];
+static mut OBJECTS_INLINE_USED: usize = 0;
+
 unsafe fn alloc_object() -> *mut LoadedObject {
+    if OBJECTS_INLINE_USED < INLINE_OBJECTS {
+        let obj = &mut OBJECTS_INLINE[OBJECTS_INLINE_USED];
+        OBJECTS_INLINE_USED += 1;
+        *obj = EMPTY_OBJ;
+        return obj as *mut LoadedObject;
+    }
     let obj = map_zeroed(core::mem::size_of::<LoadedObject>()) as *mut LoadedObject;
     if !obj.is_null() {
         *obj = EMPTY_OBJ;
     }
     obj
+}
+
+unsafe fn is_inline_object(obj: *mut LoadedObject) -> bool {
+    let p = obj as usize;
+    let start = core::ptr::addr_of_mut!(OBJECTS_INLINE) as usize;
+    p >= start && p < start + core::mem::size_of::<[LoadedObject; INLINE_OBJECTS]>()
 }
 
 /// True when `addr` is inside an executable segment of the object.  For
@@ -531,13 +593,13 @@ unsafe fn free_object(obj: *mut LoadedObject) {
     if obj.is_null() {
         return;
     }
-    if !(*obj).deps.is_null() {
+    if !(*obj).deps.is_null() && (*obj).deps != (*obj).deps_inline.as_mut_ptr() {
         sys_munmap(
             (*obj).deps as *mut u8,
             (*obj).dep_cap * core::mem::size_of::<usize>(),
         );
     }
-    if !(*obj).name.is_null() {
+    if !(*obj).name.is_null() && (*obj).name != (*obj).name_inline.as_mut_ptr() {
         sys_munmap((*obj).name, (*obj).name_cap);
     }
     if !(*obj).map_ranges.is_null() {
@@ -546,7 +608,11 @@ unsafe fn free_object(obj: *mut LoadedObject) {
             (*obj).map_range_count * core::mem::size_of::<MapRange>(),
         );
     }
-    sys_munmap(obj as *mut u8, core::mem::size_of::<LoadedObject>());
+    if is_inline_object(obj) {
+        *obj = EMPTY_OBJ;
+    } else {
+        sys_munmap(obj as *mut u8, core::mem::size_of::<LoadedObject>());
+    }
 }
 
 /// True when `[addr, addr+len)` lies inside one of the object's mapped
@@ -2094,11 +2160,13 @@ unsafe fn load_dso_from_fd(fd: i64, desired_base: u64) -> Option<u64> {
             dep_count: 0,
             dep_cap: 0,
             deps: core::ptr::null_mut(),
+            deps_inline: [0; 4],
             rpath,
             rpath_len,
             nodelete: false,
             name: core::ptr::null_mut(),
             name_cap: 0,
+            name_inline: [0; 64],
         };
         // Every table the loader will dereference must live in one of the
         // mapped PT_LOAD ranges; a pointer into a gap between segments would
@@ -4337,11 +4405,13 @@ unsafe fn register_self(ldso_base: u64) {
             dep_count: 0,
             dep_cap: 0,
             deps: core::ptr::null_mut(),
+            deps_inline: [0; 4],
             rpath: core::ptr::null(),
             rpath_len: 0,
             nodelete: false,
             name: core::ptr::null_mut(),
             name_cap: 0,
+            name_inline: [0; 64],
         };
         if push_object(value).is_none() {
             die(99, b"loaded_mmap", 0);
@@ -4685,7 +4755,6 @@ unsafe fn load_and_jump(sp: usize, ldso_base: u64) -> ! {
         )
     };
     let e_entry = info.entry;
-    let e_phnum = info.phnum as u16;
 
     // 4. Parse executable's PT_DYNAMIC (base = 0)
     let mut dyn_vaddr: u64 = 0;
@@ -4748,11 +4817,25 @@ unsafe fn load_and_jump(sp: usize, ldso_base: u64) -> ! {
         }
     }
 
-    // The executable's direct DT_NEEDED list has no fixed cap: size the
-    // temporary tables from the count above.
-    let needed_offsets = map_zeroed(needed_count * core::mem::size_of::<u64>()) as *mut u64;
-    let needed_names =
-        map_zeroed(needed_count * core::mem::size_of::<NeededName>()) as *mut NeededName;
+    // The executable's direct DT_NEEDED list has no fixed cap.  Keep the
+    // common short list on the stack; only a large list needs a mapping.
+    let mut needed_offsets_inline = [0u64; 16];
+    let mut needed_names_inline = [NeededName {
+        ptr: core::ptr::null(),
+        len: 0,
+    }; 16];
+    let needed_heap = needed_count > needed_offsets_inline.len();
+    let (needed_offsets, needed_names) = if !needed_heap {
+        (
+            needed_offsets_inline.as_mut_ptr(),
+            needed_names_inline.as_mut_ptr(),
+        )
+    } else {
+        (
+            map_zeroed(needed_count * core::mem::size_of::<u64>()) as *mut u64,
+            map_zeroed(needed_count * core::mem::size_of::<NeededName>()) as *mut NeededName,
+        )
+    };
     if needed_count != 0 && (needed_offsets.is_null() || needed_names.is_null()) {
         die(95, b"needed_mmap", needed_count);
     }
@@ -4897,11 +4980,13 @@ unsafe fn load_and_jump(sp: usize, ldso_base: u64) -> ! {
             dep_count: 0,
             dep_cap: 0,
             deps: core::ptr::null_mut(),
+            deps_inline: [0; 4],
             rpath: RUNPATH,
             rpath_len: RUNPATH_LEN,
             nodelete: false,
             name: core::ptr::null_mut(),
             name_cap: 0,
+            name_inline: [0; 64],
         };
         if push_object(value).is_none() {
             die(99, b"loaded_mmap", 0);
@@ -4929,13 +5014,13 @@ unsafe fn load_and_jump(sp: usize, ldso_base: u64) -> ! {
         };
         add_dependency(0, dep);
     }
-    if !needed_offsets.is_null() {
+    if needed_heap && !needed_offsets.is_null() {
         sys_munmap(
             needed_offsets as *mut u8,
             needed_count * core::mem::size_of::<u64>(),
         );
     }
-    if !needed_names.is_null() {
+    if needed_heap && !needed_names.is_null() {
         sys_munmap(
             needed_names as *mut u8,
             needed_count * core::mem::size_of::<NeededName>(),
@@ -4971,20 +5056,30 @@ unsafe fn load_and_jump(sp: usize, ldso_base: u64) -> ! {
     register_dlopen_callbacks();
 
     // Always allocate a TCB so that %fs-relative accesses (e.g. stack canary
-    // at %fs:0x28) work even when there is no TLS data in the binary.
+    // at %fs:0x28) work even when there is no TLS data in the binary.  The
+    // common initial block fits in BSS, avoiding one mmap per exec.
     {
         let alloc_size = TLS_TOTAL_SIZE + TCB_SIZE;
-        let tls_block = sys_mmap(
-            core::ptr::null_mut(),
-            alloc_size,
-            PROT_READ | PROT_WRITE,
-            MAP_PRIVATE | MAP_ANONYMOUS,
-            -1,
-            0,
-        );
-        if tls_block as usize == MAP_FAILED {
-            die(93, b"tls_mmap", alloc_size);
-        }
+        // ppc64le's TP sits 0x7000 bytes above the variable area, and growing
+        // the block during dlopen copies through the thread pointer; keep the
+        // old mmap path there until that layout is audited.
+        let use_boot_tls = alloc_size <= BOOT_TLS_SIZE && !cfg!(target_arch = "powerpc64");
+        let tls_block = if use_boot_tls {
+            core::ptr::addr_of_mut!(BOOT_TLS.0) as *mut u8
+        } else {
+            let p = sys_mmap(
+                core::ptr::null_mut(),
+                alloc_size,
+                PROT_READ | PROT_WRITE,
+                MAP_PRIVATE | MAP_ANONYMOUS,
+                -1,
+                0,
+            );
+            if p as usize == MAP_FAILED {
+                die(93, b"tls_mmap", alloc_size);
+            }
+            p
+        };
         let _tcb = init_tls_block(tls_block);
         write_tp(_tcb as usize);
     }
@@ -5007,151 +5102,8 @@ unsafe fn load_and_jump(sp: usize, ldso_base: u64) -> ! {
 
     run_constructors();
 
-    build_and_jump(e_entry, info.phdr, e_phnum, sp)
-}
-
-// ============================================================
-// Build a fresh stack for the target program and jump
-// ============================================================
-
-struct OrigAuxv {
-    at_base: u64,
-    at_random: *const u8,
-    at_secure: u64,
-    at_uid: u64,
-    at_euid: u64,
-    at_gid: u64,
-    at_egid: u64,
-    at_sysinfo_ehdr: u64,
-}
-
-unsafe fn read_orig_auxv(orig_sp: usize, envc: usize) -> OrigAuxv {
-    let mut out = OrigAuxv {
-        at_base: 0,
-        at_random: core::ptr::null(),
-        at_secure: 0,
-        at_uid: 0,
-        at_euid: 0,
-        at_gid: 0,
-        at_egid: 0,
-        at_sysinfo_ehdr: 0,
-    };
-    let argc = *(orig_sp as *const u64) as usize;
-    let argv_start = orig_sp + 8;
-    let envp_start = argv_start + (argc + 1) * 8;
-    let auxv = (envp_start + (envc + 1) * 8) as *const u64;
-    let mut i = 0;
-    loop {
-        let tag = *auxv.add(i * 2);
-        let val = *auxv.add(i * 2 + 1);
-        if tag == AT_NULL {
-            break;
-        }
-        match tag {
-            AT_BASE => out.at_base = val,
-            AT_RANDOM => out.at_random = val as *const u8,
-            AT_SECURE => out.at_secure = val,
-            AT_UID => out.at_uid = val,
-            AT_EUID => out.at_euid = val,
-            AT_GID => out.at_gid = val,
-            AT_EGID => out.at_egid = val,
-            AT_SYSINFO_EHDR => out.at_sysinfo_ehdr = val,
-            _ => {}
-        }
-        i += 1;
-    }
-    out
-}
-
-unsafe fn build_and_jump(entry: u64, phdr_addr: u64, phnum: u16, orig_sp: usize) -> ! {
-    let argc = *(orig_sp as *const u64) as usize;
-    let argv_start = orig_sp + 8;
-    let envp_start = argv_start + (argc + 1) * 8;
-    let mut envc: usize = 0;
-    while *((envp_start + envc * 8) as *const u64) != 0 {
-        envc += 1;
-    }
-
-    let orig_auxv = read_orig_auxv(orig_sp, envc);
-
-    // Give the program a usable main stack. The previous 256 KiB was small
-    // enough that runtimes like V8 (which derives its JS stack limit from
-    // pthread_getattr_np) report "Maximum call stack size exceeded".
-    let mut rlim = [0u64; 2];
-    let mut stack_size = 8 * 1024 * 1024usize;
-    if <Arch as Syscalls>::syscall2(SYS_GETRLIMIT, 3, &mut rlim as *mut [u64; 2] as i64) == 0 {
-        let cur = rlim[0] as usize;
-        if cur >= 1024 * 1024 && cur <= 64 * 1024 * 1024 {
-            stack_size = cur;
-        }
-    }
-    let stack_base = sys_mmap(
-        core::ptr::null_mut(),
-        stack_size,
-        PROT_READ | PROT_WRITE,
-        MAP_PRIVATE | MAP_ANONYMOUS,
-        -1,
-        0,
-    );
-    if stack_base as usize == MAP_FAILED {
-        die(94, b"stack_mmap", stack_size);
-    }
-    // Do not cap argv/envp at a fixed array size.  The temporary pointer
-    // array lives in an anonymous mapping and is unmapped before the jump.
-    let ptr_words = match argc.checked_add(envc) {
-        Some(n) => n,
-        None => die(95, b"argv_env_overflow", 0),
-    };
-    let ptr_bytes = match ptr_words.checked_mul(8) {
-        Some(n) => n,
-        None => die(95, b"argv_env_overflow", 0),
-    };
-    let ptr_map = sys_mmap(
-        core::ptr::null_mut(),
-        ptr_bytes,
-        PROT_READ | PROT_WRITE,
-        MAP_PRIVATE | MAP_ANONYMOUS,
-        -1,
-        0,
-    );
-    if ptr_map as usize == MAP_FAILED {
-        die(96, b"argv_env_mmap", ptr_bytes);
-    }
-
-    let auxv = [
-        (AT_PHDR, phdr_addr),
-        (AT_PHENT, PHDR_SIZE as u64),
-        (AT_PHNUM, phnum as u64),
-        (AT_PAGESZ, PAGE_SIZE as u64),
-        (AT_ENTRY, entry),
-        (AT_BASE, orig_auxv.at_base),
-        (AT_SECURE, orig_auxv.at_secure),
-        (AT_UID, orig_auxv.at_uid),
-        (AT_EUID, orig_auxv.at_euid),
-        (AT_GID, orig_auxv.at_gid),
-        (AT_EGID, orig_auxv.at_egid),
-        (AT_SYSINFO_EHDR, orig_auxv.at_sysinfo_ehdr),
-    ];
-    // musl's crt1 needs AT_RANDOM for the stack canary; Linux always
-    // supplies it, and a predictable canary is worse than refusing to start.
-    if orig_auxv.at_random.is_null() {
-        die(98, b"at_random", 0);
-    }
-    let argv = core::slice::from_raw_parts(argv_start as *const *const u8, argc);
-    let envp = core::slice::from_raw_parts(envp_start as *const *const u8, envc);
-    let sp = match build_initial_stack(
-        stack_base as usize,
-        stack_size,
-        argv,
-        envp,
-        &auxv,
-        orig_auxv.at_random,
-        ptr_map as *mut usize,
-    ) {
-        Some(sp) => sp,
-        None => die(97, b"argv_env_stack", 0),
-    };
-    let _ = sys_munmap(ptr_map, ptr_bytes);
-
-    jump_to_entry(entry, sp)
+    // The kernel already gave the executable a valid initial stack with
+    // argc/argv/envp/auxv.  Rebuilding it on a fresh 8 MiB mapping doubled
+    // startup mappings; jump on the original stack like musl.
+    jump_to_entry(e_entry, sp)
 }
