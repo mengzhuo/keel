@@ -32,38 +32,38 @@ and the reproduction scripts rather than the absolute values.
 
 | Benchmark | musl | keel | keel/musl |
 |---|---:|---:|---:|
-| `memcpy` 64B | 10.8 ns | 6.7 ns | 0.62x |
-| `memcpy` 4KB | 59.0 ns | 44.7 ns | 0.76x |
+| `memcpy` 64B | 10.8 ns | 7.0 ns | 0.65x |
+| `memcpy` 4KB | 59.0 ns | 45.0 ns | 0.76x |
 | `memset` 4KB | 63.3 ns | 50.2 ns | 0.79x |
-| `memcmp` 4KB | 865 ns | 45.8 ns | 0.05x |
-| `strlen` 4KB | 316 ns | 55.4 ns | 0.17x |
-| `strcmp` (short) | 10.2 ns | 4.8 ns | 0.47x |
-| `strstr` | 57.7 ns | 8.9 ns | 0.15x |
-| `snprintf` | 434 ns | 260 ns | 0.60x |
-| `fprintf` → `/dev/null` | 414 ns | 243 ns | 0.59x |
-| `malloc`/`free` 16B | 104 ns | 13.4 ns | 0.13x |
-| `malloc`/`free` 256B | 108 ns | 13.2 ns | 0.12x |
-| `calloc` 1KB | 173 ns | 26.3 ns | 0.15x |
-| `realloc` (grow) | 23.9 ns | 8.9 ns | 0.37x |
-| `sin` | 5.19 ns | 5.02 ns | 0.97x |
-| `exp` | 6.58 ns | 6.53 ns | 0.99x |
-| `log` | 8.59 ns | 8.54 ns | 1.00x |
-| `pow` | 21.8 ns | 23.9 ns | 1.10x |
-| `sqrt` | 2.85 ns | 3.08 ns | 1.08x |
-| `getpid` | 183 ns | 184 ns | 1.01x |
-| `clock_gettime` | 27.7 ns | 27.8 ns | 1.01x |
-| `gettimeofday` | 33.1 ns | 32.7 ns | 0.99x |
-| `time` | 26.8 ns | 27.7 ns | 1.03x |
+| `memcmp` 4KB | 863 ns | 45.3 ns | 0.05x |
+| `strlen` 4KB | 313 ns | 56.2 ns | 0.18x |
+| `strcmp` (short) | 10.2 ns | 5.8 ns | 0.57x |
+| `strstr` | 55.2 ns | 15.9 ns | 0.29x |
+| `snprintf` | 435 ns | 336 ns | 0.77x |
+| `fprintf` → `/dev/null` | 438 ns | 463 ns | 1.06x |
+| `malloc`/`free` 16B | 107 ns | 7.8 ns | 0.07x |
+| `malloc`/`free` 256B | 108 ns | 8.1 ns | 0.07x |
+| `calloc` 1KB | 172 ns | 28.0 ns | 0.16x |
+| `realloc` (grow) | 21.7 ns | 9.5 ns | 0.44x |
+| `sin` | 5.20 ns | 5.03 ns | 0.97x |
+| `exp` | 6.57 ns | 7.20 ns | 1.10x |
+| `log` | 8.58 ns | 8.53 ns | 0.99x |
+| `pow` | 21.8 ns | 23.7 ns | 1.09x |
+| `sqrt` | 2.74 ns | 3.02 ns | 1.11x |
+| `getpid` | 183 ns | 182 ns | 1.00x |
+| `clock_gettime` | 27.7 ns | 27.7 ns | 1.00x |
+| `gettimeofday` | 33.2 ns | 32.5 ns | 0.98x |
+| `time` | 26.8 ns | 27.4 ns | 1.02x |
 | `sched_getcpu` | 4.26 ns | 4.26 ns | 1.00x |
-| `getrandom` 32B | 480 ns | 94.6 ns | 0.20x |
-| `open`+`close` | 3468 ns | 3399 ns | 0.98x |
-| `stat` | 1463 ns | 1456 ns | 1.00x |
-| `getenv` | 88.6 ns | 37.0 ns | 0.42x |
-| `pthread_mutex` lock/unlock | 12.3 ns | 6.5 ns | 0.52x |
-| `pthread_create`+`join` | 55.7 µs | 62.7 µs | 1.13x |
-| Process startup | 555 µs | 596 µs | 1.07x |
+| `getrandom` 32B | 479 ns | 94.6 ns | 0.20x |
+| `open`+`close` | 3186 ns | 3119 ns | 0.98x |
+| `stat` | 1456 ns | 1442 ns | 0.99x |
+| `getenv` | 90.7 ns | 39.4 ns | 0.43x |
+| `pthread_mutex` lock/unlock | 12.3 ns | 6.5 ns | 0.53x |
+| `pthread_create`+`join` | 38.8 µs | 38.4 µs | 0.99x |
+| Process startup | 330 µs | 345 µs | 1.05x |
 
-Geometric mean over the 30 benchmarks: **0.53x musl's runtime**.
+Geometric mean over the 30 benchmarks: **0.54x musl's runtime**.
 
 The thread benchmark creates and joins 2000 threads; all 2000 ran in every
 keel round.
@@ -212,6 +212,15 @@ rounds) and fixed:
 - Buffered flushes use `writev` instead of one write per iovec (512-byte
   `fwrite`: 224 ns to 170 ns), and integers are formatted straight into the
   destination buffer (`snprintf("%08x")`: 162 ns to 98 ns).
+- `strstr` uses a direct short-needle scan for needles up to eight bytes;
+  the two-way preprocessing was pure overhead on the common small case
+  (77 ns to 16 ns, musl 55 ns).
+- Startup reuses the kernel's initial stack instead of building an 8 MiB
+  replacement, keeps the loaded-object/TLS arrays and initial TLS block in
+  BSS (ppc64le keeps the mmap path because of its 0x7000-byte TP bias), and
+  keeps short `DT_NEEDED` lists on the stack.  A minimal x86_64 dynamic
+  program now performs the same eight syscalls as musl; process startup is
+  345 us versus musl's 330 us (1.05x).
 
 The allocator shards its free-list lock by size class and keeps one cached
 block per small class (up to 512 bytes) per thread, so alloc/free loops no
@@ -238,15 +247,14 @@ costs one uncontended atomic pair per call after `pthread_create()`:
 - **`realpath`, ~1.3x.** A per-component `lstat` gives stricter
   ENOTDIR/type checking than musl's `readlink` probe; kept.
 
-- **Process startup, 1.07x.** keel now uses one combined `libc.so` as both
-  loader and libc, matching musl's single-file mapping.  `_start` self-relocates
-  the RELA table; the loader then resolves the interpreter's remaining
-  non-RELATIVE entries and skips the RELATIVE ones.  `libc.so` is linked with
-  `-Bsymbolic-functions`, leaving public data preemptible for COPY relocations.
-  The initial thread is registered directly in slot 0 instead of scanning the
-  1024-slot thread table (that scan alone cost about 1 MiB of page faults per
-  process).  The remaining difference is mostly allocator/stdio initialization
-  and small loader mappings.
+- **Process startup, 1.05x.** keel uses one combined `libc.so` as both loader
+  and libc, matching musl's single-file mapping.  `_start` self-relocates the
+  RELA table; the loader then resolves the interpreter's remaining non-RELATIVE
+  entries and skips the RELATIVE ones.  The kernel's original initial stack is
+  reused, and the loaded-object/TLS arrays, short `DT_NEEDED` tables and first
+  TLS/TCB block live in BSS or on the stack, so a minimal program performs the
+  same eight syscalls as musl.  The remaining difference is mostly allocator
+  and stdio initialization.
 - **`pow`, 1.10x.** The port keeps exact `x^1` / `x^-1` identities (see
   `AGENTS.md`).
 - **`pthread_create`+`join`, 1.13x.** The thread stack and TLS mappings
