@@ -181,54 +181,64 @@ macro_rules! impl_format {
                             if !p.is_null() { *(p as *mut c_longlong) = count as c_longlong; }
                         }
                         (b'h', b'h', b'd') | (b'h', b'h', b'i') => {
-                            let mut fbuf = [0u8; FMT_INT_BUF];
-                            let len = format_signed_into(fbuf.as_mut_ptr(), args.next_arg::<c_int>() as i8 as i64, precision, width, flags);
-                            ($write_str)(fbuf.as_ptr(), len); count += len;
+                            let mut fbuf = core::mem::MaybeUninit::<[u8; FMT_INT_BUF]>::uninit();
+                            let fbufp = fbuf.as_mut_ptr() as *mut u8;
+                            let len = format_signed_into(fbufp, args.next_arg::<c_int>() as i8 as i64, precision, width, flags);
+                            ($write_str)(fbufp, len); count += len;
                         }
                         (b'h', b'h', b'u') => {
-                            let mut fbuf = [0u8; FMT_INT_BUF];
-                            let len = format_unsigned_into(fbuf.as_mut_ptr(), args.next_arg::<c_uint>() as u8 as u64, precision, width, flags);
-                            ($write_str)(fbuf.as_ptr(), len); count += len;
+                            let mut fbuf = core::mem::MaybeUninit::<[u8; FMT_INT_BUF]>::uninit();
+                            let fbufp = fbuf.as_mut_ptr() as *mut u8;
+                            let len = format_unsigned_into(fbufp, args.next_arg::<c_uint>() as u8 as u64, precision, width, flags);
+                            ($write_str)(fbufp, len); count += len;
                         }
                         (b'h', b'h', b'x') => {
-                            let mut fbuf = [0u8; FMT_INT_BUF];
-                            let len = format_hex_into(fbuf.as_mut_ptr(), args.next_arg::<c_uint>() as u8 as u64, false, precision, width, flags);
-                            ($write_str)(fbuf.as_ptr(), len); count += len;
+                            let mut fbuf = core::mem::MaybeUninit::<[u8; FMT_INT_BUF]>::uninit();
+                            let fbufp = fbuf.as_mut_ptr() as *mut u8;
+                            let len = format_hex_into(fbufp, args.next_arg::<c_uint>() as u8 as u64, false, precision, width, flags);
+                            ($write_str)(fbufp, len); count += len;
                         }
                         (b'h', b'h', b'X') => {
-                            let mut fbuf = [0u8; FMT_INT_BUF];
-                            let len = format_hex_into(fbuf.as_mut_ptr(), args.next_arg::<c_uint>() as u8 as u64, true, precision, width, flags);
-                            ($write_str)(fbuf.as_ptr(), len); count += len;
+                            let mut fbuf = core::mem::MaybeUninit::<[u8; FMT_INT_BUF]>::uninit();
+                            let fbufp = fbuf.as_mut_ptr() as *mut u8;
+                            let len = format_hex_into(fbufp, args.next_arg::<c_uint>() as u8 as u64, true, precision, width, flags);
+                            ($write_str)(fbufp, len); count += len;
                         }
                         (b'h', b'h', b'o') => {
-                            let mut fbuf = [0u8; FMT_INT_BUF];
-                            let len = format_octal_into(fbuf.as_mut_ptr(), args.next_arg::<c_uint>() as u8 as u64, precision, width, flags);
-                            ($write_str)(fbuf.as_ptr(), len); count += len;
+                            let mut fbuf = core::mem::MaybeUninit::<[u8; FMT_INT_BUF]>::uninit();
+                            let fbufp = fbuf.as_mut_ptr() as *mut u8;
+                            let len = format_octal_into(fbufp, args.next_arg::<c_uint>() as u8 as u64, precision, width, flags);
+                            ($write_str)(fbufp, len); count += len;
                         }
                         (b'l', b'l', b'd') | (b'l', b'l', b'i') => {
-                            let mut fbuf = [0u8; FMT_INT_BUF];
-                            let len = format_signed_into(fbuf.as_mut_ptr(), args.next_arg::<c_longlong>() as i64, precision, width, flags);
-                            ($write_str)(fbuf.as_ptr(), len); count += len;
+                            let mut fbuf = core::mem::MaybeUninit::<[u8; FMT_INT_BUF]>::uninit();
+                            let fbufp = fbuf.as_mut_ptr() as *mut u8;
+                            let len = format_signed_into(fbufp, args.next_arg::<c_longlong>() as i64, precision, width, flags);
+                            ($write_str)(fbufp, len); count += len;
                         }
                         (b'l', b'l', b'u') => {
-                            let mut fbuf = [0u8; FMT_INT_BUF];
-                            let len = format_unsigned_into(fbuf.as_mut_ptr(), args.next_arg::<c_ulonglong>() as u64, precision, width, flags);
-                            ($write_str)(fbuf.as_ptr(), len); count += len;
+                            let mut fbuf = core::mem::MaybeUninit::<[u8; FMT_INT_BUF]>::uninit();
+                            let fbufp = fbuf.as_mut_ptr() as *mut u8;
+                            let len = format_unsigned_into(fbufp, args.next_arg::<c_ulonglong>() as u64, precision, width, flags);
+                            ($write_str)(fbufp, len); count += len;
                         }
                         (b'l', b'l', b'o') => {
-                            let mut fbuf = [0u8; FMT_INT_BUF];
-                            let len = format_octal_into(fbuf.as_mut_ptr(), args.next_arg::<c_ulonglong>() as u64, precision, width, flags);
-                            ($write_str)(fbuf.as_ptr(), len); count += len;
+                            let mut fbuf = core::mem::MaybeUninit::<[u8; FMT_INT_BUF]>::uninit();
+                            let fbufp = fbuf.as_mut_ptr() as *mut u8;
+                            let len = format_octal_into(fbufp, args.next_arg::<c_ulonglong>() as u64, precision, width, flags);
+                            ($write_str)(fbufp, len); count += len;
                         }
                         (b'l', b'l', b'x') => {
-                            let mut fbuf = [0u8; FMT_INT_BUF];
-                            let len = format_hex_into(fbuf.as_mut_ptr(), args.next_arg::<c_ulonglong>() as u64, false, precision, width, flags);
-                            ($write_str)(fbuf.as_ptr(), len); count += len;
+                            let mut fbuf = core::mem::MaybeUninit::<[u8; FMT_INT_BUF]>::uninit();
+                            let fbufp = fbuf.as_mut_ptr() as *mut u8;
+                            let len = format_hex_into(fbufp, args.next_arg::<c_ulonglong>() as u64, false, precision, width, flags);
+                            ($write_str)(fbufp, len); count += len;
                         }
                         (b'l', b'l', b'X') => {
-                            let mut fbuf = [0u8; FMT_INT_BUF];
-                            let len = format_hex_into(fbuf.as_mut_ptr(), args.next_arg::<c_ulonglong>() as u64, true, precision, width, flags);
-                            ($write_str)(fbuf.as_ptr(), len); count += len;
+                            let mut fbuf = core::mem::MaybeUninit::<[u8; FMT_INT_BUF]>::uninit();
+                            let fbufp = fbuf.as_mut_ptr() as *mut u8;
+                            let len = format_hex_into(fbufp, args.next_arg::<c_ulonglong>() as u64, true, precision, width, flags);
+                            ($write_str)(fbufp, len); count += len;
                         }
                         _ => { ($write_char)(b'%'); ($write_char)(len_mod); ($write_char)(len_mod2); ($write_char)(spec); count += 4; }
                     }
@@ -259,39 +269,46 @@ macro_rules! impl_format {
                             if !p.is_null() { *(p as *mut c_ulonglong) = count as c_ulonglong; }
                         }
                         (b'h', b'd') | (b'h', b'i') => {
-                            let mut fbuf = [0u8; FMT_INT_BUF];
-                            let len = format_signed_into(fbuf.as_mut_ptr(), args.next_arg::<c_int>() as i16 as i64, precision, width, flags);
-                            ($write_str)(fbuf.as_ptr(), len); count += len;
+                            let mut fbuf = core::mem::MaybeUninit::<[u8; FMT_INT_BUF]>::uninit();
+                            let fbufp = fbuf.as_mut_ptr() as *mut u8;
+                            let len = format_signed_into(fbufp, args.next_arg::<c_int>() as i16 as i64, precision, width, flags);
+                            ($write_str)(fbufp, len); count += len;
                         }
                         (b'h', b'u') => {
-                            let mut fbuf = [0u8; FMT_INT_BUF];
-                            let len = format_unsigned_into(fbuf.as_mut_ptr(), args.next_arg::<c_uint>() as u16 as u64, precision, width, flags);
-                            ($write_str)(fbuf.as_ptr(), len); count += len;
+                            let mut fbuf = core::mem::MaybeUninit::<[u8; FMT_INT_BUF]>::uninit();
+                            let fbufp = fbuf.as_mut_ptr() as *mut u8;
+                            let len = format_unsigned_into(fbufp, args.next_arg::<c_uint>() as u16 as u64, precision, width, flags);
+                            ($write_str)(fbufp, len); count += len;
                         }
                         (b'h', b'x') => {
-                            let mut fbuf = [0u8; FMT_INT_BUF];
-                            let len = format_hex_into(fbuf.as_mut_ptr(), args.next_arg::<c_uint>() as u16 as u64, false, precision, width, flags);
-                            ($write_str)(fbuf.as_ptr(), len); count += len;
+                            let mut fbuf = core::mem::MaybeUninit::<[u8; FMT_INT_BUF]>::uninit();
+                            let fbufp = fbuf.as_mut_ptr() as *mut u8;
+                            let len = format_hex_into(fbufp, args.next_arg::<c_uint>() as u16 as u64, false, precision, width, flags);
+                            ($write_str)(fbufp, len); count += len;
                         }
                         (b'h', b'X') => {
-                            let mut fbuf = [0u8; FMT_INT_BUF];
-                            let len = format_hex_into(fbuf.as_mut_ptr(), args.next_arg::<c_uint>() as u16 as u64, true, precision, width, flags);
-                            ($write_str)(fbuf.as_ptr(), len); count += len;
+                            let mut fbuf = core::mem::MaybeUninit::<[u8; FMT_INT_BUF]>::uninit();
+                            let fbufp = fbuf.as_mut_ptr() as *mut u8;
+                            let len = format_hex_into(fbufp, args.next_arg::<c_uint>() as u16 as u64, true, precision, width, flags);
+                            ($write_str)(fbufp, len); count += len;
                         }
                         (b'h', b'o') => {
-                            let mut fbuf = [0u8; FMT_INT_BUF];
-                            let len = format_octal_into(fbuf.as_mut_ptr(), args.next_arg::<c_uint>() as u16 as u64, precision, width, flags);
-                            ($write_str)(fbuf.as_ptr(), len); count += len;
+                            let mut fbuf = core::mem::MaybeUninit::<[u8; FMT_INT_BUF]>::uninit();
+                            let fbufp = fbuf.as_mut_ptr() as *mut u8;
+                            let len = format_octal_into(fbufp, args.next_arg::<c_uint>() as u16 as u64, precision, width, flags);
+                            ($write_str)(fbufp, len); count += len;
                         }
                         (b'l', b'd') | (b'l', b'i') => {
-                            let mut fbuf = [0u8; FMT_INT_BUF];
-                            let len = format_signed_into(fbuf.as_mut_ptr(), args.next_arg::<c_long>() as i64, precision, width, flags);
-                            ($write_str)(fbuf.as_ptr(), len); count += len;
+                            let mut fbuf = core::mem::MaybeUninit::<[u8; FMT_INT_BUF]>::uninit();
+                            let fbufp = fbuf.as_mut_ptr() as *mut u8;
+                            let len = format_signed_into(fbufp, args.next_arg::<c_long>() as i64, precision, width, flags);
+                            ($write_str)(fbufp, len); count += len;
                         }
                         (b'l', b'u') => {
-                            let mut fbuf = [0u8; FMT_INT_BUF];
-                            let len = format_unsigned_into(fbuf.as_mut_ptr(), args.next_arg::<c_ulong>() as u64, precision, width, flags);
-                            ($write_str)(fbuf.as_ptr(), len); count += len;
+                            let mut fbuf = core::mem::MaybeUninit::<[u8; FMT_INT_BUF]>::uninit();
+                            let fbufp = fbuf.as_mut_ptr() as *mut u8;
+                            let len = format_unsigned_into(fbufp, args.next_arg::<c_ulong>() as u64, precision, width, flags);
+                            ($write_str)(fbufp, len); count += len;
                         }
                         (b'l', b's') => {
                             let p = args.next_arg::<*const wchar_t>();
@@ -329,19 +346,22 @@ macro_rules! impl_format {
                             }
                         }
                         (b'l', b'x') => {
-                            let mut fbuf = [0u8; FMT_INT_BUF];
-                            let len = format_hex_into(fbuf.as_mut_ptr(), args.next_arg::<c_ulong>() as u64, false, precision, width, flags);
-                            ($write_str)(fbuf.as_ptr(), len); count += len;
+                            let mut fbuf = core::mem::MaybeUninit::<[u8; FMT_INT_BUF]>::uninit();
+                            let fbufp = fbuf.as_mut_ptr() as *mut u8;
+                            let len = format_hex_into(fbufp, args.next_arg::<c_ulong>() as u64, false, precision, width, flags);
+                            ($write_str)(fbufp, len); count += len;
                         }
                         (b'l', b'X') => {
-                            let mut fbuf = [0u8; FMT_INT_BUF];
-                            let len = format_hex_into(fbuf.as_mut_ptr(), args.next_arg::<c_ulong>() as u64, true, precision, width, flags);
-                            ($write_str)(fbuf.as_ptr(), len); count += len;
+                            let mut fbuf = core::mem::MaybeUninit::<[u8; FMT_INT_BUF]>::uninit();
+                            let fbufp = fbuf.as_mut_ptr() as *mut u8;
+                            let len = format_hex_into(fbufp, args.next_arg::<c_ulong>() as u64, true, precision, width, flags);
+                            ($write_str)(fbufp, len); count += len;
                         }
                         (b'l', b'o') => {
-                            let mut fbuf = [0u8; FMT_INT_BUF];
-                            let len = format_octal_into(fbuf.as_mut_ptr(), args.next_arg::<c_ulong>() as u64, precision, width, flags);
-                            ($write_str)(fbuf.as_ptr(), len); count += len;
+                            let mut fbuf = core::mem::MaybeUninit::<[u8; FMT_INT_BUF]>::uninit();
+                            let fbufp = fbuf.as_mut_ptr() as *mut u8;
+                            let len = format_octal_into(fbufp, args.next_arg::<c_ulong>() as u64, precision, width, flags);
+                            ($write_str)(fbufp, len); count += len;
                         }
                         (b'l', b'f') | (b'l', b'F') | (b'l', b'e') | (b'l', b'E')
                         | (b'l', b'g') | (b'l', b'G') | (b'l', b'a') | (b'l', b'A') => {
@@ -398,29 +418,34 @@ macro_rules! impl_format {
                         }
                     }
                     b'd' | b'i' => {
-                        let mut fbuf = [0u8; FMT_INT_BUF];
-                        let len = format_signed_into(fbuf.as_mut_ptr(), args.next_arg::<c_int>() as i64, precision, width, flags);
-                        ($write_str)(fbuf.as_ptr(), len); count += len;
+                        let mut fbuf = core::mem::MaybeUninit::<[u8; FMT_INT_BUF]>::uninit();
+                        let fbufp = fbuf.as_mut_ptr() as *mut u8;
+                        let len = format_signed_into(fbufp, args.next_arg::<c_int>() as i64, precision, width, flags);
+                        ($write_str)(fbufp, len); count += len;
                     }
                     b'u' => {
-                        let mut fbuf = [0u8; FMT_INT_BUF];
-                        let len = format_unsigned_into(fbuf.as_mut_ptr(), args.next_arg::<c_uint>() as u64, precision, width, flags);
-                        ($write_str)(fbuf.as_ptr(), len); count += len;
+                        let mut fbuf = core::mem::MaybeUninit::<[u8; FMT_INT_BUF]>::uninit();
+                        let fbufp = fbuf.as_mut_ptr() as *mut u8;
+                        let len = format_unsigned_into(fbufp, args.next_arg::<c_uint>() as u64, precision, width, flags);
+                        ($write_str)(fbufp, len); count += len;
                     }
                     b'x' => {
-                        let mut fbuf = [0u8; FMT_INT_BUF];
-                        let len = format_hex_into(fbuf.as_mut_ptr(), args.next_arg::<c_uint>() as u64, false, precision, width, flags);
-                        ($write_str)(fbuf.as_ptr(), len); count += len;
+                        let mut fbuf = core::mem::MaybeUninit::<[u8; FMT_INT_BUF]>::uninit();
+                        let fbufp = fbuf.as_mut_ptr() as *mut u8;
+                        let len = format_hex_into(fbufp, args.next_arg::<c_uint>() as u64, false, precision, width, flags);
+                        ($write_str)(fbufp, len); count += len;
                     }
                     b'X' => {
-                        let mut fbuf = [0u8; FMT_INT_BUF];
-                        let len = format_hex_into(fbuf.as_mut_ptr(), args.next_arg::<c_uint>() as u64, true, precision, width, flags);
-                        ($write_str)(fbuf.as_ptr(), len); count += len;
+                        let mut fbuf = core::mem::MaybeUninit::<[u8; FMT_INT_BUF]>::uninit();
+                        let fbufp = fbuf.as_mut_ptr() as *mut u8;
+                        let len = format_hex_into(fbufp, args.next_arg::<c_uint>() as u64, true, precision, width, flags);
+                        ($write_str)(fbufp, len); count += len;
                     }
                     b'o' => {
-                        let mut fbuf = [0u8; FMT_INT_BUF];
-                        let len = format_octal_into(fbuf.as_mut_ptr(), args.next_arg::<c_uint>() as u64, precision, width, flags);
-                        ($write_str)(fbuf.as_ptr(), len); count += len;
+                        let mut fbuf = core::mem::MaybeUninit::<[u8; FMT_INT_BUF]>::uninit();
+                        let fbufp = fbuf.as_mut_ptr() as *mut u8;
+                        let len = format_octal_into(fbufp, args.next_arg::<c_uint>() as u64, precision, width, flags);
+                        ($write_str)(fbufp, len); count += len;
                     }
                     b'c' => {
                         let ch = args.next_arg::<c_int>();
@@ -440,10 +465,12 @@ macro_rules! impl_format {
                     b'p' => {
                         let p = args.next_arg::<*const c_void>();
                         let mut fbuf = [0u8; 20];
-                        fbuf[0] = b'0'; fbuf[1] = b'x';
+                        let fbufp = fbuf.as_mut_ptr();
+                        *fbufp = b'0';
+                        *fbufp.add(1) = b'x';
                         let b = format_hex(p as u64, false);
-                        core::ptr::copy_nonoverlapping(b.0.as_ptr(), fbuf.as_mut_ptr().add(2), b.1);
-                        ($write_str)(fbuf.as_ptr(), b.1 + 2); count += b.1 + 2;
+                        core::ptr::copy_nonoverlapping(b.0.as_ptr(), fbufp.add(2), b.1);
+                        ($write_str)(fbufp, b.1 + 2); count += b.1 + 2;
                     }
                     b'f' | b'F' | b'e' | b'E' | b'g' | b'G' | b'a' | b'A' => {
                         let mut wbuf = [0u8; FMT_FLOAT_BUF];
@@ -639,9 +666,10 @@ unsafe fn format_octal_into(dst: *mut u8, val: u64, precision: i32, width: usize
 unsafe fn format_float_into(dst: *mut u8, val: f64, spec: u8, precision: i32, width: usize, flags: u8) -> usize {
     let ucase = spec == b'F' || spec == b'E' || spec == b'G' || spec == b'A';
     let ftype = match spec | 0x20 { b'f' => FMT_F, b'e' => FMT_E, b'g' => FMT_G, b'a' => FMT_A, _ => FMT_F };
-    let mut fbuf = [0u8; FMT_FLOAT_BUF];
-    let flen = format_f64_full(fbuf.as_mut_ptr(), val, ftype, precision, flags, ucase);
-    apply_width_flags(dst, fbuf.as_ptr(), flen, width, flags)
+    let mut fbuf = core::mem::MaybeUninit::<[u8; FMT_FLOAT_BUF]>::uninit();
+    let fbufp = fbuf.as_mut_ptr() as *mut u8;
+    let flen = format_f64_full(fbufp, val, ftype, precision, flags, ucase);
+    apply_width_flags(dst, fbufp, flen, width, flags)
 }
 
 
@@ -920,14 +948,15 @@ unsafe fn format_f64_full(
 
         // Fractional digits
         let mut fbuf = [0u8; 1100];
+        let fbufp = fbuf.as_mut_ptr();
         let mut has_rest = false;
         if p > 0 && bin_exp < 52 {
             let shift = (52 - bin_exp) as u32;
             let frac_bits = if bin_exp >= 0 { mant_b & ((1u64 << shift) - 1) } else { mant_b };
             if shift <= 124 {
-                has_rest = frac_digits_u128(fbuf.as_mut_ptr(), frac_bits, shift, p + 1);
+                has_rest = frac_digits_u128(fbufp, frac_bits, shift, p + 1);
             } else {
-                has_rest = frac_digits_bigint(fbuf.as_mut_ptr(), frac_bits, shift, p + 1);
+                has_rest = frac_digits_bigint(fbufp, frac_bits, shift, p + 1);
             }
         }
 
@@ -1317,8 +1346,8 @@ unsafe fn apply_width_flags(
 pub unsafe extern "C" fn vprintf(fmt: *const c_char, mut args: VaList) -> c_int {
     let _lock = crate::file_lock(stdout);
     impl_format!(fmt, args,
-        |c: u8| { let _ = fwrite(&c as *const u8 as *const c_void, 1, 1, stdout); },
-        |s: *const u8, len: usize| { let _ = fwrite(s as *const c_void, 1, len, stdout); }
+        |c: u8| { let _ = crate::fwritex(&c as *const u8, 1, stdout); },
+        |s: *const u8, len: usize| { let _ = crate::fwritex(s, len, stdout); }
     )
 }
 
@@ -1326,8 +1355,8 @@ pub unsafe extern "C" fn vprintf(fmt: *const c_char, mut args: VaList) -> c_int 
 pub unsafe extern "C" fn vfprintf(stream: *mut FILE, fmt: *const c_char, mut args: VaList) -> c_int {
     let _lock = crate::file_lock(stream);
     impl_format!(fmt, args,
-        |c: u8| { let _ = fwrite(&c as *const u8 as *const c_void, 1, 1, stream); },
-        |s: *const u8, len: usize| { let _ = fwrite(s as *const c_void, 1, len, stream); }
+        |c: u8| { let _ = crate::fwritex(&c as *const u8, 1, stream); },
+        |s: *const u8, len: usize| { let _ = crate::fwritex(s, len, stream); }
     )
 }
 
@@ -1335,8 +1364,8 @@ pub unsafe extern "C" fn vfprintf(stream: *mut FILE, fmt: *const c_char, mut arg
 pub unsafe extern "C" fn printf(fmt: *const c_char, mut args: ...) -> c_int {
     let _lock = crate::file_lock(stdout);
     impl_format!(fmt, args,
-        |c: u8| { let _ = fwrite(&c as *const u8 as *const c_void, 1, 1, stdout); },
-        |s: *const u8, len: usize| { let _ = fwrite(s as *const c_void, 1, len, stdout); }
+        |c: u8| { let _ = crate::fwritex(&c as *const u8, 1, stdout); },
+        |s: *const u8, len: usize| { let _ = crate::fwritex(s, len, stdout); }
     )
 }
 
@@ -1344,8 +1373,8 @@ pub unsafe extern "C" fn printf(fmt: *const c_char, mut args: ...) -> c_int {
 pub unsafe extern "C" fn fprintf(stream: *mut FILE, fmt: *const c_char, mut args: ...) -> c_int {
     let _lock = crate::file_lock(stream);
     impl_format!(fmt, args,
-        |c: u8| { let _ = fwrite(&c as *const u8 as *const c_void, 1, 1, stream); },
-        |s: *const u8, len: usize| { let _ = fwrite(s as *const c_void, 1, len, stream); }
+        |c: u8| { let _ = crate::fwritex(&c as *const u8, 1, stream); },
+        |s: *const u8, len: usize| { let _ = crate::fwritex(s, len, stream); }
     )
 }
 
