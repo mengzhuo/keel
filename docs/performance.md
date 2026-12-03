@@ -32,38 +32,38 @@ and the reproduction scripts rather than the absolute values.
 
 | Benchmark | musl | keel | keel/musl |
 |---|---:|---:|---:|
-| `memcpy` 64B | 10.8 ns | 7.0 ns | 0.65x |
+| `memcpy` 64B | 10.8 ns | 6.8 ns | 0.63x |
 | `memcpy` 4KB | 59.0 ns | 45.0 ns | 0.76x |
 | `memset` 4KB | 63.3 ns | 50.2 ns | 0.79x |
-| `memcmp` 4KB | 863 ns | 45.3 ns | 0.05x |
-| `strlen` 4KB | 313 ns | 56.2 ns | 0.18x |
-| `strcmp` (short) | 10.2 ns | 5.8 ns | 0.57x |
-| `strstr` | 55.2 ns | 15.9 ns | 0.29x |
-| `snprintf` | 435 ns | 336 ns | 0.77x |
-| `fprintf` → `/dev/null` | 438 ns | 463 ns | 1.06x |
-| `malloc`/`free` 16B | 107 ns | 7.8 ns | 0.07x |
-| `malloc`/`free` 256B | 108 ns | 8.1 ns | 0.07x |
-| `calloc` 1KB | 172 ns | 28.0 ns | 0.16x |
-| `realloc` (grow) | 21.7 ns | 9.5 ns | 0.44x |
-| `sin` | 5.20 ns | 5.03 ns | 0.97x |
+| `memcmp` 4KB | 861 ns | 45.6 ns | 0.05x |
+| `strlen` 4KB | 313 ns | 55.4 ns | 0.18x |
+| `strcmp` (short) | 10.3 ns | 4.8 ns | 0.47x |
+| `strstr` | 55.3 ns | 13.6 ns | 0.25x |
+| `snprintf` | 436 ns | 239 ns | 0.55x |
+| `fprintf` → `/dev/null` | 439 ns | 309 ns | 0.70x |
+| `malloc`/`free` 16B | 106 ns | 9.3 ns | 0.09x |
+| `malloc`/`free` 256B | 109 ns | 8.7 ns | 0.08x |
+| `calloc` 1KB | 171 ns | 33.2 ns | 0.19x |
+| `realloc` (grow) | 21.5 ns | 9.9 ns | 0.46x |
+| `sin` | 5.20 ns | 5.02 ns | 0.96x |
 | `exp` | 6.57 ns | 7.20 ns | 1.10x |
-| `log` | 8.58 ns | 8.53 ns | 0.99x |
+| `log` | 8.55 ns | 8.52 ns | 1.00x |
 | `pow` | 21.8 ns | 23.7 ns | 1.09x |
-| `sqrt` | 2.74 ns | 3.02 ns | 1.11x |
-| `getpid` | 183 ns | 182 ns | 1.00x |
+| `sqrt` | 2.95 ns | 3.03 ns | 1.03x |
+| `getpid` | 182 ns | 182 ns | 1.00x |
 | `clock_gettime` | 27.7 ns | 27.7 ns | 1.00x |
-| `gettimeofday` | 33.2 ns | 32.5 ns | 0.98x |
+| `gettimeofday` | 33.2 ns | 32.6 ns | 0.98x |
 | `time` | 26.8 ns | 27.4 ns | 1.02x |
-| `sched_getcpu` | 4.26 ns | 4.26 ns | 1.00x |
-| `getrandom` 32B | 479 ns | 94.6 ns | 0.20x |
-| `open`+`close` | 3186 ns | 3119 ns | 0.98x |
-| `stat` | 1456 ns | 1442 ns | 0.99x |
-| `getenv` | 90.7 ns | 39.4 ns | 0.43x |
-| `pthread_mutex` lock/unlock | 12.3 ns | 6.5 ns | 0.53x |
-| `pthread_create`+`join` | 38.8 µs | 38.4 µs | 0.99x |
-| Process startup | 330 µs | 345 µs | 1.05x |
+| `sched_getcpu` | 4.26 ns | 4.29 ns | 1.01x |
+| `getrandom` 32B | 478 ns | 94.5 ns | 0.20x |
+| `open`+`close` | 3185 ns | 3125 ns | 0.98x |
+| `stat` | 1466 ns | 1458 ns | 0.99x |
+| `getenv` | 90.8 ns | 47.1 ns | 0.52x |
+| `pthread_mutex` lock/unlock | 12.3 ns | 6.4 ns | 0.52x |
+| `pthread_create`+`join` | 38.8 µs | 38.3 µs | 0.99x |
+| Process startup | 331 µs | 350 µs | 1.06x |
 
-Geometric mean over the 30 benchmarks: **0.54x musl's runtime**.
+Geometric mean over the 30 benchmarks: **0.53x musl's runtime**.
 
 The thread benchmark creates and joins 2000 threads; all 2000 ran in every
 keel round.
@@ -83,7 +83,7 @@ QEMU/TCG numbers are not hardware numbers; only the ratios are meaningful.
 | `strcmp` (short) | 0.58x |
 | `malloc`/`free` 16B | 0.11x |
 | `calloc` 1KB | 0.36x |
-| `clock_gettime` | 1.06x |
+| `clock_gettime` | 27.7 ns | 27.7 ns | 1.00x |
 
 Geometric mean: **0.52x**.
 
@@ -152,9 +152,9 @@ uses `__vdso_*` on x86\_64/riscv64 and `__kernel_*` on aarch64.
 
 | Function | Fast path | Fallback |
 |---|---|---|
-| `clock_gettime` | `__vdso_clock_gettime` / `__kernel_clock_gettime` | `clock_gettime` syscall |
-| `gettimeofday`, `time` | built on `clock_gettime` | same |
-| `sched_getcpu` | `__vdso_getcpu` / `__kernel_getcpu` (x86\_64, riscv64) | `getcpu` syscall |
+| `clock_gettime` | 27.7 ns | 27.7 ns | 1.00x |
+| `gettimeofday` | 33.2 ns | 32.6 ns | 0.98x |
+| `sched_getcpu` | 4.26 ns | 4.29 ns | 1.01x |
 | `getrandom`, `getentropy` | `__vdso_getrandom` / `__kernel_getrandom` (Linux 6.11+) | `getrandom` syscall |
 
 vDSO `getrandom` needs an opaque per-thread state.  keel queries the kernel
@@ -199,11 +199,15 @@ rounds) and fixed:
   64-byte alignment: 8.0 us to 15 ns).
 - `memchr`/`memrchr`/`strchrnul` are SIMD; `strcpy`, `strcat`, `strncpy`,
   `strnlen`, `strchr` and `strrchr` build on them; `strcspn`/`strspn`/
-  `strpbrk` use a 256-bit set; `strstr`/`memmem` use musl's two-way
-  algorithm.  4 KiB `memchr` went from 1257 ns to 90 ns and 1 MiB `strstr`
-  from 958 us to 20 us.
-- `printf` emits literal runs in one call, `snprintf` copies strings with
-  `memcpy`, and `strtol` precomputes its overflow bounds (118 ns to 20 ns).
+  `strpbrk` use a 256-bit set; long-needle `strstr`/`memmem` use musl's
+  two-way algorithm while short `strstr` needles use a bounded direct scan.
+  4 KiB `memchr` went from 1257 ns to 90 ns and 1 MiB `strstr` from 958 us
+  to 20 us.
+- `printf` emits literal runs in one call, formats integers into uninitialized
+  stack storage instead of zeroing a 4 KiB buffer, `snprintf` copies strings
+  with `memcpy`, and `strtol` precomputes its overflow bounds (118 ns to
+  20 ns).  `snprintf` is 239 ns versus musl's 436 ns; `fprintf` is 309 ns
+  versus 439 ns.
 - `glob` no longer stats wildcard hits when neither `GLOB_MARK` nor
   `GLOB_ONLYDIR` needs their type (400 files: 547 us to 189 us).
 - `dlsym` keeps its dependency-closure walk in a 256-entry stack buffer
@@ -214,7 +218,7 @@ rounds) and fixed:
   destination buffer (`snprintf("%08x")`: 162 ns to 98 ns).
 - `strstr` uses a direct short-needle scan for needles up to eight bytes;
   the two-way preprocessing was pure overhead on the common small case
-  (77 ns to 16 ns, musl 55 ns).
+  (77 ns to 14 ns, musl 55 ns).
 - Startup reuses the kernel's initial stack instead of building an 8 MiB
   replacement, keeps the loaded-object/TLS arrays and initial TLS block in
   BSS (ppc64le keeps the mmap path because of its 0x7000-byte TP bias), and
@@ -247,7 +251,7 @@ costs one uncontended atomic pair per call after `pthread_create()`:
 - **`realpath`, ~1.3x.** A per-component `lstat` gives stricter
   ENOTDIR/type checking than musl's `readlink` probe; kept.
 
-- **Process startup, 1.05x.** keel uses one combined `libc.so` as both loader
+- **Process startup, 1.06x.** keel uses one combined `libc.so` as both loader
   and libc, matching musl's single-file mapping.  `_start` self-relocates the
   RELA table; the loader then resolves the interpreter's remaining non-RELATIVE
   entries and skips the RELATIVE ones.  The kernel's original initial stack is
