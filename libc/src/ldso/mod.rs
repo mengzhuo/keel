@@ -305,12 +305,17 @@ const EMPTY_OBJ: LoadedObject = LoadedObject {
 
 // The object table keeps stable indices but grows by mmap'ing a larger
 // array and copying; dependencies use the same stable indices.
+#[cfg(target_arch = "powerpc64")]
+const INLINE_LOADED_CAP: usize = 0;
+#[cfg(not(target_arch = "powerpc64"))]
 const INLINE_LOADED_CAP: usize = 16;
 static mut LOADED: *mut *mut LoadedObject = core::ptr::null_mut();
 static mut LOADED_CAP: usize = 0;
 static mut LOADED_COUNT: usize = 0;
 // Normal startup has fewer than INLINE_LOADED_CAP objects; keeping the
-// object/TLS arrays in BSS avoids five mmap+munmap pairs per exec.
+// object/TLS arrays in BSS avoids five mmap+munmap pairs per exec.  ppc64le's
+// 0x7000-byte TP bias makes the BSS TLS-array path intermittently fault under
+// qemu, so it keeps the original mmap allocation.
 static mut LOADED_INLINE: [*mut LoadedObject; INLINE_LOADED_CAP] =
     [core::ptr::null_mut(); INLINE_LOADED_CAP];
 static mut TLS_OFF_INLINE: [usize; INLINE_LOADED_CAP] = [0; INLINE_LOADED_CAP];
