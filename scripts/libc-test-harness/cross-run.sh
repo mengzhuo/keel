@@ -58,7 +58,10 @@ case "$ARCH" in
         # layout on loongarch64 (the 64-bit ABI struct is correct on real
         # hardware), so timestamp checks read garbage.  Re-enable this when
         # the CI qemu is fixed.
-        ARCH_SKIP="functional/strtold functional/tls_local_exec functional/stat"
+        # qemu-loongarch64's address-space fill (PROT_NONE mmap loop) can
+        # raise SIGTRAP in setenv-oom even though the test passes natively
+        # and on the local qemu build; skip the artificial OOM case here.
+        ARCH_SKIP="functional/strtold functional/tls_local_exec functional/stat regression/setenv-oom"
         ;;
     *)
         echo "unknown architecture: $ARCH" >&2
