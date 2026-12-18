@@ -48,6 +48,9 @@ pub struct FtsEnt {
     pub fts_namelen: u16,
     pub fts_ino: u64,
     pub fts_dev: u64,
+    #[cfg(any(target_arch = "aarch64", target_arch = "riscv64", target_arch = "loongarch64"))]
+    pub fts_nlink: u32,
+    #[cfg(not(any(target_arch = "aarch64", target_arch = "riscv64", target_arch = "loongarch64")))]
     pub fts_nlink: u64,
     pub fts_level: u16,
     pub fts_info: u16,
@@ -236,7 +239,7 @@ unsafe fn fts_walk(fts: *mut Fts, ent: *mut FtsEnt) {
                     core::ptr::copy_nonoverlapping(&st as *const Stat as *const u8, (*child).fts_statp as *mut u8, core::mem::size_of::<Stat>());
                     (*child).fts_ino = st.st_ino;
                     (*child).fts_dev = st.st_dev;
-                    (*child).fts_nlink = st.st_nlink as u64;
+                    (*child).fts_nlink = st.st_nlink as _;
                     (*child).fts_info = fts_fill_info(child, &mut st);
                 }
                 *kids.add(nkids) = child;
@@ -281,7 +284,7 @@ unsafe fn fts_build(fts: *mut Fts) {
         core::ptr::copy_nonoverlapping(&st as *const Stat as *const u8, (*ent).fts_statp as *mut u8, core::mem::size_of::<Stat>());
         (*ent).fts_ino = st.st_ino;
         (*ent).fts_dev = st.st_dev;
-        (*ent).fts_nlink = st.st_nlink as u64;
+        (*ent).fts_nlink = st.st_nlink as _;
         (*ent).fts_info = fts_fill_info(ent, &mut st);
         fts_walk(fts, ent);
     }
@@ -369,7 +372,7 @@ pub unsafe extern "C" fn fts_set(fts: *mut Fts, ent: *mut FtsEnt, instr: c_int) 
                     core::ptr::copy_nonoverlapping(&st as *const Stat as *const u8, (*ent).fts_statp as *mut u8, core::mem::size_of::<Stat>());
                     (*ent).fts_ino = st.st_ino;
                     (*ent).fts_dev = st.st_dev;
-                    (*ent).fts_nlink = st.st_nlink as u64;
+                    (*ent).fts_nlink = st.st_nlink as _;
                     (*ent).fts_info = fts_fill_info(ent, &mut st);
                 }
             }

@@ -168,11 +168,15 @@ pub unsafe extern "C" fn __keel_nexttoward_f64(x: f64, y: f64) -> f64 {
 
 #[cfg(not(target_arch = "x86_64"))]
 #[no_mangle]
-pub unsafe extern "C" fn nexttoward(x: f64, y: f64) -> f64 {
-    if x == 0.0 && y == 0.0 {
-        return if y.is_sign_negative() { -0.0 } else { 0.0 };
+pub unsafe extern "C" fn nexttoward(x: f64, y: f128) -> f64 {
+    if f128_is_nan(y) {
+        return x + f64::NAN;
     }
-    nextafter(x, y)
+    let yf = f128_to_f64(y);
+    if x == 0.0 && yf == 0.0 {
+        return if yf.is_sign_negative() { -0.0 } else { 0.0 };
+    }
+    nextafter(x, yf)
 }
 
 #[no_mangle]

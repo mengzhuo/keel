@@ -5,10 +5,17 @@
 // Remaining symbols - batch 1
 // ============================================================
 
+#[cfg(target_arch = "x86_64")]
 #[no_mangle]
 pub unsafe extern "C" fn __lgammal_r(x: f64, signgamp: *mut i32) -> f64 {
     *signgamp = 1;
     lgamma(x)
+}
+
+#[cfg(not(target_arch = "x86_64"))]
+#[no_mangle]
+pub unsafe extern "C" fn __lgammal_r(x: f128, signgamp: *mut i32) -> f128 {
+    f64_to_f128(lgamma_r(f128_to_f64(x), signgamp))
 }
 
 #[no_mangle]

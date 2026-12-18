@@ -129,8 +129,8 @@ pub unsafe extern "C" fn remquol(x: f128, y: f128, quo: *mut i32) -> f128 {
 
 #[cfg(not(target_arch = "x86_64"))]
 #[no_mangle]
-pub unsafe extern "C" fn exp10l(x: f64) -> f64 {
-    crate::pow(10.0, x)
+pub unsafe extern "C" fn exp10l(x: f128) -> f128 {
+    f64_to_f128(crate::pow(10.0, f128_to_f64(x)))
 }
 
 ld_wrapper!(acoshl, crate::acosh, f64_ret);
@@ -153,9 +153,14 @@ ld_wrapper!(log1pl, crate::log1p, f64_ret);
 ld_wrapper!(logbl, crate::logb, f64_ret);
 ld_wrapper!(nearbyintl, crate::nearbyint, f64_ret);
 ld_wrapper!(nextafterl, crate::nextafter, f64_f64_ret);
-ld_wrapper!(nexttowardl, crate::nexttoward, f64_f64_ret);
 ld_wrapper!(remainderl, crate::remainder, f64_f64_ret);
 ld_wrapper!(rintl, crate::rint, f64_ret);
 ld_wrapper!(tgammal, crate::tgamma, f64_ret);
 ld_wrapper!(lroundl, crate::lround, long_f64_ret);
 ld_wrapper!(llroundl, crate::llround, longlong_f64_ret);
+
+#[cfg(any(target_arch = "aarch64", target_arch = "riscv64", target_arch = "powerpc64", target_arch = "loongarch64"))]
+#[no_mangle]
+pub unsafe extern "C" fn nexttowardl(x: f128, y: f128) -> f128 {
+    f64_to_f128(crate::nexttoward(f128_to_f64(x), y))
+}

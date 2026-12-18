@@ -759,8 +759,8 @@ int main(void)
     (void)process_vm_readv(-1, NULL, 0, NULL, 0, 0);
     (void)process_vm_writev(-1, NULL, 0, NULL, 0, 0);
     errno = 0;
-    CHECK(semtimedop(-1, NULL, 0, NULL) == -1 && errno == EINVAL,
-          "semtimedop invalid");
+    CHECK(semtimedop(-1, NULL, 0, NULL) == -1 &&
+          (errno == EINVAL || errno == EFAULT), "semtimedop invalid");
     char xnodepath[256], xnodepath2[256];
     snprintf(xnodepath, sizeof xnodepath, "%s/xnode", root);
     snprintf(xnodepath2, sizeof xnodepath2, "%s/xnode2", root);

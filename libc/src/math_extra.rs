@@ -31,14 +31,14 @@ pub unsafe extern "C" fn finitef(x: f32) -> i32 {
 
 #[cfg(not(target_arch = "x86_64"))]
 #[no_mangle]
-pub unsafe extern "C" fn __fpclassifyl(x: f64) -> i32 {
-    __fpclassify(x)
+pub unsafe extern "C" fn __fpclassifyl(x: f128) -> i32 {
+    __fpclassify(f128_to_f64(x))
 }
 
 #[cfg(not(target_arch = "x86_64"))]
 #[no_mangle]
-pub unsafe extern "C" fn __signbitl(x: f64) -> i32 {
-    __signbit(x)
+pub unsafe extern "C" fn __signbitl(x: f128) -> i32 {
+    __signbit(f128_to_f64(x))
 }
 
 // ============================================================
@@ -166,8 +166,8 @@ pub unsafe extern "C" fn pow10f(x: f32) -> f32 {
 
 #[cfg(not(target_arch = "x86_64"))]
 #[no_mangle]
-pub unsafe extern "C" fn pow10l(x: f64) -> f64 {
-    libm::pow(10.0, x)
+pub unsafe extern "C" fn pow10l(x: f128) -> f128 {
+    f64_to_f128(libm::pow(10.0, f128_to_f64(x)))
 }
 
 #[no_mangle]
@@ -203,8 +203,8 @@ pub unsafe extern "C" fn lgammaf_r(x: f32, signgamp: *mut i32) -> f32 {
 
 #[cfg(not(target_arch = "x86_64"))]
 #[no_mangle]
-pub unsafe extern "C" fn lgammal_r(x: f64, signgamp: *mut i32) -> f64 {
-    lgamma_r(x, signgamp)
+pub unsafe extern "C" fn lgammal_r(x: f128, signgamp: *mut i32) -> f128 {
+    f64_to_f128(lgamma_r(f128_to_f64(x), signgamp))
 }
 
 // ============================================================
