@@ -429,26 +429,58 @@ fn compile_group(
     let mut depth = 1i32;
     let mut in_bracket = false;
     let mut j = start;
-    while j < end && depth > 0 {
+    let mut content_end = end;
+    let extended = ctx.extended;
+    while j < end {
         let b = unsafe { *pat.add(j) as u8 };
-        if b == b'\\' { j += 2; continue; }
         if in_bracket {
             if b == b']' { in_bracket = false; }
             j += 1;
             continue;
         }
-        if b == b'[' { in_bracket = true; }
-        else if b == b'(' { depth += 1; }
-        else if b == b')' { depth -= 1; }
-        if depth > 0 { j += 1; }
+        if b == b'\\' {
+            if j + 1 < end {
+                let next = unsafe { *pat.add(j + 1) as u8 };
+                if !extended && next == b'(' {
+                    depth += 1;
+                    j += 2;
+                    continue;
+                }
+                if !extended && next == b')' {
+                    depth -= 1;
+                    if depth == 0 {
+                        content_end = j;
+                        j += 2;
+                        break;
+                    }
+                    j += 2;
+                    continue;
+                }
+            }
+            j += 2;
+            continue;
+        }
+        if b == b'[' {
+            in_bracket = true;
+        } else if extended && b == b'(' {
+            depth += 1;
+        } else if extended && b == b')' {
+            depth -= 1;
+            if depth == 0 {
+                content_end = j;
+                j += 1;
+                break;
+            }
+        }
+        j += 1;
     }
     if depth != 0 { return false; }
     ctx.groups += 1;
     let group = ctx.groups;
     if !emit_save(ctx, group * 2) { return false; }
-    if !compile_expr(ctx, pat, plen, start, j, true) { return false; }
+    if !compile_expr(ctx, pat, plen, start, content_end, true) { return false; }
     if !emit_save(ctx, group * 2 + 1) { return false; }
-    *i = j + 1;
+    *i = j;
     true
 }
 

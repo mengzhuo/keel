@@ -69,6 +69,19 @@ int main(void)
         CHECK(m[1].rm_so == 0 && m[1].rm_eo == 1);
     }
 
+    /* BRE groups are spelled \( ... \), not ( ... ). */
+    {
+        regex_t re;
+        regmatch_t m[3];
+        CHECK(regcomp(&re, "^\\(ab*\\)\\(c\\)$", 0) == 0);
+        CHECK(re.re_nsub == 2);
+        CHECK(regexec(&re, "abbc", 3, m, 0) == 0);
+        CHECK(m[0].rm_so == 0 && m[0].rm_eo == 4);
+        CHECK(m[1].rm_so == 0 && m[1].rm_eo == 3);
+        CHECK(m[2].rm_so == 3 && m[2].rm_eo == 4);
+        regfree(&re);
+    }
+
     printf("regex ok\n");
     return 0;
 }
