@@ -3590,7 +3590,9 @@ pub unsafe extern "C" fn __ldso_dlinfo(handle: *mut u8, request: i32, info: *mut
             let dst = info;
             let name = (**LOADED.add(idx)).name;
             if name.is_null() {
-                return -1;
+                *dst = b'.' as u8;
+                *dst.add(1) = 0;
+                return 0;
             }
             let mut end = 0usize;
             while end < (**LOADED.add(idx)).name_cap && *name.add(end) != 0 {

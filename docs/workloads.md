@@ -141,18 +141,18 @@ The first local run (2026-11-30) exercised 429 of 1673 exported TEXT functions
 driver; the workload set is a smoke test, so the uncovered list is the useful
 output, not the release gate.
 
-On 2026-12-18 the repository fixture suite alone covered 1389 of 1675 exported
-TEXT functions (82.9%) and 70.5% of `libc/src` lines. Merging those profiles
-with a local `busybox` + libc-test collection raised the covered set to 1509 of
-1675 (90.1%); the weekly workflow adds the other twelve workloads on top.
+On 2026-12-18, after adding targeted fixtures for math, stdio, POSIX/SysV IPC,
+and remaining compatibility APIs, the repository fixture suite alone covered
+1555 of 1675 exported TEXT functions (92.8%) and 71.4% of `libc/src` lines.
+The remaining 120 uncovered exports are mostly x86\_64 long-double ABI assembly
+stubs, loader/startup assembly symbols, child-process exit paths whose profiles
+are not flushed, and a few privileged or legacy entry points.
 
-Without `scripts/workloads/coverage-allowlist.txt` the report is informational.
-After a full run, review `uncovered-functions.txt` and commit the accepted
-entries as a sorted allowlist; the next run fails if a function becomes newly
-uncovered. Static binaries, `asm` stubs and symbol aliases cannot be
-instrumented and belong in the allowlist. Timing-dependent error paths can move
-the count by a few functions between runs; compare consecutive reports before
-treating a one-off drop as a regression.
+`scripts/workloads/coverage-allowlist.txt` records those accepted gaps. The
+report job now fails if any other exported function becomes uncovered. Static
+binaries, `asm` stubs and symbol aliases cannot be instrumented and belong in
+the allowlist; timing-dependent error paths can move the count by a few
+functions between runs, so compare consecutive reports before updating it.
 
 ## Known issues and scope
 

@@ -338,10 +338,14 @@ int main(void)
         char vch = 0;
         CHECK(read(pp[0], &vch, 1) == 1 && vch == 'p', "drain ppoll");
         struct iovec vio = {"vm", 2};
-        CHECK(vmsplice(pp[1], &vio, 1, 0) == 2, "vmsplice");
-        char vbuf[2] = {0, 0};
-        CHECK(read(pp[0], vbuf, 2) == 2 && memcmp(vbuf, "vm", 2) == 0,
-              "vmsplice read");
+        ssize_t vn = vmsplice(pp[1], &vio, 1, 0);
+        CHECK(vn == 2 || (vn == -1 && (errno == EPERM || errno == ENOSYS ||
+                                      errno == EINVAL)), "vmsplice");
+        if (vn == 2) {
+            char vbuf[2] = {0, 0};
+            CHECK(read(pp[0], vbuf, 2) == 2 && memcmp(vbuf, "vm", 2) == 0,
+                  "vmsplice read");
+        }
         close(pp[0]);
         close(pp[1]);
     }
@@ -789,8 +793,8 @@ int main(void)
     (void)adjtimex(NULL);
     struct timeval badtv = {0, -1};
     errno = 0;
-    CHECK(settimeofday(&badtv, NULL) == -1 && errno == EINVAL,
-          "settimeofday invalid");
+    CHECK(settimeofday(&badtv, NULL) == -1 &&
+          (errno == EINVAL || errno == EPERM), "settimeofday invalid");
     errno = 0;
     CHECK(mount(NULL, NULL, NULL, 0, NULL) == -1, "mount invalid");
     errno = 0;

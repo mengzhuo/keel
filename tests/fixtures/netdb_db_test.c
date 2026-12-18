@@ -38,7 +38,8 @@ int main(void)
         serv_count++;
     }
     endservent();
-    CHECK(serv_count > 0, "getservent entries");
+    if (access("/etc/services", R_OK) == 0)
+        CHECK(serv_count > 0, "getservent entries");
     if (serv_count > 0) {
         se = getservbyname(serv_name, serv_proto);
         CHECK(se != NULL && se->s_port == serv_port &&

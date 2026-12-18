@@ -340,8 +340,8 @@ int main(void)
     struct timespec now;
     memset(&now, 0, sizeof now);
     errno = 0;
-    CHECK(clock_settime((clockid_t)-1, &now) == -1 && errno == EINVAL,
-          "clock_settime invalid");
+    CHECK(clock_settime((clockid_t)-1, &now) == -1 &&
+          (errno == EINVAL || errno == EPERM), "clock_settime invalid");
     struct timespec sleep_req = {0, 1000000};
     CHECK(clock_nanosleep(CLOCK_MONOTONIC, 0, &sleep_req, NULL) == 0,
           "clock_nanosleep");

@@ -2,6 +2,7 @@
 /* SPDX-License-Identifier: BSD-3-Clause */
 
 #include <fenv.h>
+#include <float.h>
 #include <stdio.h>
 
 #define CHECK(cond, code) \
@@ -50,6 +51,16 @@ int main(void) {
     CHECK(fegetround() == FE_TOWARDZERO, 20);
 
     CHECK(fesetenv(FE_DFL_ENV) == 0, 21);
+
+    CHECK(feholdexcept(&env) == 0, 22);
+    CHECK(fetestexcept(FE_ALL_EXCEPT) == 0, 23);
+    feraiseexcept(FE_INVALID);
+    CHECK(feupdateenv(&env) == 0, 24);
+    CHECK((fetestexcept(FE_ALL_EXCEPT) & FE_INVALID) != 0, 25);
+    CHECK(fesetenv(FE_DFL_ENV) == 0, 26);
+    CHECK(__flt_rounds() == 1, 27);
+    CHECK(fesetround(FE_DOWNWARD) == 0 && __flt_rounds() == 3, 28);
+    CHECK(fesetround(FE_TONEAREST) == 0, 29);
 
     puts("OK");
     return 0;

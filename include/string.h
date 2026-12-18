@@ -43,6 +43,7 @@ char *strpbrk(const char *, const char *);
 char *strstr(const char *, const char *);
 char *strtok(char *, const char *);
 char *strtok_r(char *, const char *, char **);
+char *strsep(char **, const char *);
 char *strdup(const char *);
 char *strndup(const char *, size_t);
 
