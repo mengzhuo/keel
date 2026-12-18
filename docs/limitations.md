@@ -155,6 +155,11 @@ regressions.  It is not an exhaustive security review.
   `strtold` tests that need a 64-bit significand are skipped.  The conversion
   can also raise an extra INEXACT flag on the x87 stack, so long-double
   libc-test fenv checks are not expected to match musl.
+- **The `long double complex` entry points do not implement the long-double ABI.**
+  `cabsl` through `catanhl` are exported as aliases of the double-complex
+  implementations, whose `(double, double)` calling convention does not match
+  C's `_Complex long double` arguments or return values.  Use the `double` or
+  `float` complex variants until proper long-double wrappers are added.
 - **Some f32/f64 math functions delegate to the `libm` crate.**  This is
   deliberate where libm matches musl's fenv and last-bit behavior.  `log*`,
   `pow*`, `sin*`/`cos*`/`tan*`, `lgamma*`, `tgamma*`, `y0`, `sinh*`,

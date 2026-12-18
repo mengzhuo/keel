@@ -3,7 +3,19 @@
 
 #ifndef _KEEL_NET_ETHERNET_H
 #define _KEEL_NET_ETHERNET_H
+#include <stdint.h>
+#include <sys/types.h>
 #include <netinet/if_ether.h>
+
+struct ether_addr {
+    uint8_t ether_addr_octet[ETH_ALEN];
+};
+
+struct ether_header {
+    uint8_t ether_dhost[ETH_ALEN];
+    uint8_t ether_shost[ETH_ALEN];
+    uint16_t ether_type;
+};
 
 /* musl 1.2.6 compatibility macros */
 #define ETHERMIN (ETHER_MIN_LEN - ETHER_HDR_LEN - ETHER_CRC_LEN)

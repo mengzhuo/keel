@@ -5,6 +5,7 @@
 #define _KEEL_SYS_QUOTA_H
 #include <stdint.h>
 #include <sys/types.h>
+int quotactl(int, const char *, int, char *);
 
 
 /* musl 1.2.6 compatibility macros */

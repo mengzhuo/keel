@@ -69,6 +69,11 @@ int mlock(const void *, size_t);
 int munlock(const void *, size_t);
 int mlockall(int);
 int munlockall(void);
+int madvise(void *, size_t, int);
+int mincore(void *, size_t, unsigned char *);
+int memfd_create(const char *, unsigned);
+int mlock2(const void *, size_t, unsigned);
+int remap_file_pages(void *, size_t, int, size_t, int);
 
 int shm_open(const char *, int, mode_t);
 int shm_unlink(const char *);

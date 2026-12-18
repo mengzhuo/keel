@@ -67,13 +67,14 @@ This matrix is a smoke test.  For the programs' own test suites — CPython's
 
 ## Function coverage
 
-The weekly/manual `Workload coverage` workflow runs the thirteen programs
-**and the upstream libc-test suites** under an instrumented `libc.so` and
-reports which exported functions they exercised. The real programs supply the
-file, process and network paths; libc-test supplies the API and math functions
-that the programs never call. It is separate from `ci.yml` because the
-instrumented library is slower and the report is informational until a
-baseline is recorded.
+The weekly/manual `Workload coverage` workflow runs the thirteen programs,
+**the upstream libc-test suites and the repository integration fixtures** under
+an instrumented `libc.so` and reports which exported functions they exercised.
+The real programs supply the file, process and network paths; libc-test
+supplies the API and math functions that the programs never call; the fixture
+suite reaches compatibility APIs that neither of them exercises. It is separate
+from `ci.yml` because the instrumented library is slower and the report is
+informational until a baseline is recorded.
 
 `workloads-prepare.yml` builds the normal release `libc.so` and a second
 `libc-cov.so` with:
@@ -97,7 +98,11 @@ Each workload job runs once under keel with
 files. The `libc-test` job checks out the pinned upstream tree and runs
 `scripts/libc-test-harness/run.sh all` with `LIBC_SO=libc-cov.so` and an
 absolute `LLVM_PROFILE_FILE`, so every test binary writes its own profraw.
-The report job merges all of them with `llvm-profdata`, reads the function
+The `fixtures` job builds the workspace normally, replaces
+`target/debug/libc.so` with `libc-cov.so`, and runs `cargo test --workspace`
+with `LIBC_TEST_DIR` pointed at a nonexistent path (so the libc-test harness
+is not run twice) and `LLVM_PROFILE_FILE` set for the fixture processes. The
+report job merges all of them with `llvm-profdata`, reads the function
 counts from `llvm-cov export`, and compares them with the TEXT symbols exported
 by `libc.so`. To reproduce locally:
 
@@ -113,9 +118,20 @@ LIBC_SO=/tmp/opencode/keel-workload/libc-cov.so \
 LLVM_PROFILE_FILE=/tmp/opencode/libc-test-cov/%p-%m.profraw \
   ./scripts/libc-test-harness/run.sh all
 
+# Fixture suite: run this in a disposable checkout or rebuild afterwards,
+# because it replaces the debug libc.so with the instrumented one.
+cargo build --workspace
+mkdir -p /tmp/opencode/fixtures-cov
+cp /tmp/opencode/keel-workload/libc-cov.so target/debug/libc.so
+touch /tmp/keel-ci-seed
+LIBC_TEST_DIR=/nonexistent \
+LLVM_PROFILE_FILE=/tmp/opencode/fixtures-cov/%p-%m.profraw \
+  cargo test --workspace --no-fail-fast
+
 mkdir -p /tmp/opencode/coverage-all
 cp /tmp/opencode/keel-workload/cov/*.profraw /tmp/opencode/coverage-all/
 cp /tmp/opencode/libc-test-cov/*.profraw /tmp/opencode/coverage-all/
+cp /tmp/opencode/fixtures-cov/*.profraw /tmp/opencode/coverage-all/
 ./scripts/workloads/coverage-report.sh /tmp/opencode/keel-workload /tmp/opencode/coverage-all
 ```
 
@@ -124,6 +140,11 @@ The first local run (2026-11-30) exercised 429 of 1673 exported TEXT functions
 (43.3%) with the pinned libc-test suites added. libc-test is the larger single
 driver; the workload set is a smoke test, so the uncovered list is the useful
 output, not the release gate.
+
+On 2026-12-18 the repository fixture suite alone covered 1389 of 1675 exported
+TEXT functions (82.9%) and 70.5% of `libc/src` lines. Merging those profiles
+with a local `busybox` + libc-test collection raised the covered set to 1509 of
+1675 (90.1%); the weekly workflow adds the other twelve workloads on top.
 
 Without `scripts/workloads/coverage-allowlist.txt` the report is informational.
 After a full run, review `uncovered-functions.txt` and commit the accepted

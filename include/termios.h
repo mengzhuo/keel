@@ -5,6 +5,7 @@
 #define _TERMIOS_H
 
 #include <sys/types.h>
+#include <sys/ioctl.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -119,6 +120,8 @@ struct termios {
 
 int tcgetattr(int, struct termios *);
 int tcsetattr(int, int, const struct termios *);
+int tcgetwinsize(int, struct winsize *);
+int tcsetwinsize(int, const struct winsize *);
 int tcflow(int, int);
 int tcflush(int, int);
 int tcsendbreak(int, int);
@@ -129,6 +132,7 @@ speed_t cfgetispeed(const struct termios *);
 speed_t cfgetospeed(const struct termios *);
 int cfsetispeed(struct termios *, speed_t);
 int cfsetospeed(struct termios *, speed_t);
+int cfsetspeed(struct termios *, speed_t);
 
 #ifdef __cplusplus
 }

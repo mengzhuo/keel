@@ -15,6 +15,8 @@ extern "C" {
 #endif
 
 void *memcpy(void *, const void *, size_t);
+void *mempcpy(void *, const void *, size_t);
+void explicit_bzero(void *, size_t);
 void *memmove(void *, const void *, size_t);
 void *memset(void *, int, size_t);
 int memcmp(const void *, const void *, size_t);

@@ -22,18 +22,18 @@ pub unsafe extern "C" fn _longjmp(env: *mut core::ffi::c_void, val: i32) {
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn __newlocale(_mask: i32, _name: *const core::ffi::c_char, base: *mut core::ffi::c_void) -> *mut core::ffi::c_void {
-    base
+pub unsafe extern "C" fn __newlocale(mask: i32, name: *const core::ffi::c_char, base: *mut core::ffi::c_void) -> *mut core::ffi::c_void {
+    newlocale(mask, name, base as locale_t) as *mut core::ffi::c_void
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn __nl_langinfo(_item: i32) -> *mut core::ffi::c_char {
-    b"\0".as_ptr() as *mut core::ffi::c_char
+pub unsafe extern "C" fn __nl_langinfo(item: i32) -> *mut core::ffi::c_char {
+    crate::nl_langinfo(item)
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn __nl_langinfo_l(_item: i32, _loc: *mut core::ffi::c_void) -> *mut core::ffi::c_char {
-    b"\0".as_ptr() as *mut core::ffi::c_char
+pub unsafe extern "C" fn __nl_langinfo_l(item: i32, loc: *mut core::ffi::c_void) -> *mut core::ffi::c_char {
+    crate::nl_langinfo_l(item, loc as locale_t)
 }
 
 #[no_mangle]
@@ -71,11 +71,12 @@ pub unsafe extern "C" fn posix_openpt(flags: i32) -> i32 {
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn putw(w: i32, f: *mut core::ffi::c_void) {
-    putc((w & 0xff) as i32, f as *mut FILE);
-    putc(((w >> 8) & 0xff) as i32, f as *mut FILE);
-    putc(((w >> 16) & 0xff) as i32, f as *mut FILE);
-    putc(((w >> 24) & 0xff) as i32, f as *mut FILE);
+pub unsafe extern "C" fn putw(w: i32, f: *mut core::ffi::c_void) -> i32 {
+    if putc((w & 0xff) as i32, f as *mut FILE) == -1 { return -1; }
+    if putc(((w >> 8) & 0xff) as i32, f as *mut FILE) == -1 { return -1; }
+    if putc(((w >> 16) & 0xff) as i32, f as *mut FILE) == -1 { return -1; }
+    if putc(((w >> 24) & 0xff) as i32, f as *mut FILE) == -1 { return -1; }
+    0
 }
 
 
@@ -178,17 +179,6 @@ pub unsafe extern "C" fn sendfile(out_fd: i32, in_fd: i32, offset: *mut i64, cou
 
 
 
-#[no_mangle]
-#[cfg(not(any(target_arch = "powerpc64", target_arch = "loongarch64")))]
-pub unsafe extern "C" fn __setjmp(env: *mut core::ffi::c_void) -> i32 {
-    crate::setjmp(env as *mut u64)
-}
-
-#[no_mangle]
-#[cfg(not(any(target_arch = "powerpc64", target_arch = "loongarch64")))]
-pub unsafe extern "C" fn _setjmp(env: *mut core::ffi::c_void) -> i32 {
-    crate::setjmp(env as *mut u64)
-}
 
 #[no_mangle]
 pub unsafe extern "C" fn setlinebuf(stream: *mut core::ffi::c_void) {
@@ -446,7 +436,7 @@ pub unsafe extern "C" fn updwtmpx(wtmpx_file: *const core::ffi::c_char, utx: *co
 
 #[no_mangle]
 pub unsafe extern "C" fn __uselocale(loc: *mut core::ffi::c_void) -> *mut core::ffi::c_void {
-    loc
+    crate::uselocale(loc as locale_t) as *mut core::ffi::c_void
 }
 
 #[repr(C)]

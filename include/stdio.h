@@ -89,6 +89,16 @@ int getchar_unlocked(void);
 int fputc_unlocked(int, FILE *);
 int putc_unlocked(int, FILE *);
 int putchar_unlocked(int);
+int fgetc_unlocked(FILE *);
+int fflush_unlocked(FILE *);
+size_t fread_unlocked(void *, size_t, size_t, FILE *);
+size_t fwrite_unlocked(const void *, size_t, size_t, FILE *);
+void clearerr_unlocked(FILE *);
+int feof_unlocked(FILE *);
+int ferror_unlocked(FILE *);
+int fileno_unlocked(FILE *);
+char *fgets_unlocked(char *, int, FILE *);
+int fputs_unlocked(const char *, FILE *);
 void flockfile(FILE *);
 int ftrylockfile(FILE *);
 void funlockfile(FILE *);
@@ -127,6 +137,7 @@ ssize_t getline(char **, size_t *, FILE *);
 int remove(const char *);
 int rename(const char *, const char *);
 int renameat(int, const char *, int, const char *);
+int renameat2(int, const char *, int, const char *, unsigned);
 
 /* Temp files */
 char *tmpnam(char *);

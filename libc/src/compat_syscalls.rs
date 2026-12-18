@@ -930,14 +930,32 @@ pub unsafe extern "C" fn unlinkat(dirfd: i32, pathname: *const core::ffi::c_char
     syscall_ret(<Arch as Syscalls>::syscall3(SYS_UNLINKAT, dirfd as i64, pathname as i64, flags as i64)) as i32
 }
 
+unsafe fn utimes_common(dirfd: i32, path: *const core::ffi::c_char, times: *const core::ffi::c_void, flags: i32) -> i32 {
+    if times.is_null() {
+        return utimensat(dirfd, path, core::ptr::null(), flags);
+    }
+    let tv = times as *const [timeval; 2];
+    let mut ts: [timespec; 2] = [
+        timespec { tv_sec: (*tv)[0].tv_sec, tv_nsec: (*tv)[0].tv_usec * 1000 },
+        timespec { tv_sec: (*tv)[1].tv_sec, tv_nsec: (*tv)[1].tv_usec * 1000 },
+    ];
+    for t in &mut ts {
+        if t.tv_nsec < 0 || t.tv_nsec >= 1_000_000_000 {
+            ERRNO!() = EINVAL;
+            return -1;
+        }
+    }
+    utimensat(dirfd, path, ts.as_ptr(), flags)
+}
+
 #[no_mangle]
 pub unsafe extern "C" fn utimes(filename: *const core::ffi::c_char, times: *const core::ffi::c_void) -> i32 {
-    utimensat(AT_FDCWD, filename, times as *const timespec, 0)
+    utimes_common(AT_FDCWD, filename, times, 0)
 }
 
 #[no_mangle]
 pub unsafe extern "C" fn futimes(fd: i32, times: *const core::ffi::c_void) -> i32 {
-    utimensat(fd, core::ptr::null(), times as *const timespec, 0)
+    utimes_common(fd, core::ptr::null(), times, 0)
 }
 
 // ============================================================
@@ -1251,13 +1269,16 @@ pub unsafe extern "C" fn wcpcpy(dest: *mut u32, src: *const u32) -> *mut u32 {
 #[no_mangle]
 pub unsafe extern "C" fn wcpncpy(dest: *mut u32, src: *const u32, n: usize) -> *mut u32 {
     let mut i = 0;
-    while i < n {
-        let c = *src.add(i);
-        *dest.add(i) = c;
-        if c == 0 { return dest.add(i); }
+    while i < n && *src.add(i) != 0 {
+        *dest.add(i) = *src.add(i);
         i += 1;
     }
-    dest.add(n)
+    let end = dest.add(i);
+    while i < n {
+        *dest.add(i) = 0;
+        i += 1;
+    }
+    end
 }
 
 #[no_mangle]
@@ -1878,38 +1899,51 @@ pub unsafe extern "C" fn arch_prctl(code: i32, addr: u64) -> i32 {
 
 #[no_mangle]
 pub unsafe extern "C" fn cfgetospeed(termios_p: *const core::ffi::c_void) -> u32 {
-    unsafe { *(termios_p as *const u32).add(1) }
+    let cflag = *(termios_p as *const u32).add(2);
+    cflag & 0o10017
 }
 
 #[no_mangle]
 pub unsafe extern "C" fn cfgetispeed(termios_p: *const core::ffi::c_void) -> u32 {
-    unsafe { *(termios_p as *const u32).add(2) }
+    let cflag = *(termios_p as *const u32).add(2);
+    (cflag & 0o2003600000) >> 16
 }
 
 #[no_mangle]
 pub unsafe extern "C" fn cfsetospeed(termios_p: *mut core::ffi::c_void, speed: u32) -> i32 {
-    unsafe { *(termios_p as *mut u32).add(1) = speed; }
+    if speed & !0o10017 != 0 {
+        ERRNO!() = EINVAL;
+        return -1;
+    }
+    let p = termios_p as *mut u32;
+    let cflag = *p.add(2);
+    *p.add(2) = (cflag & !0o10017) | speed;
     0
 }
 
 #[no_mangle]
 pub unsafe extern "C" fn cfsetispeed(termios_p: *mut core::ffi::c_void, speed: u32) -> i32 {
-    unsafe { *(termios_p as *mut u32).add(2) = speed; }
+    if speed & !0o10017 != 0 {
+        ERRNO!() = EINVAL;
+        return -1;
+    }
+    let p = termios_p as *mut u32;
+    let cflag = *p.add(2);
+    *p.add(2) = (cflag & !0o2003600000) | (speed << 16);
     0
 }
 
 #[no_mangle]
 pub unsafe extern "C" fn cfmakeraw(termios_p: *mut core::ffi::c_void) {
-    unsafe {
-        let p = termios_p as *mut u32;
-        *p.add(0) &= !0o37;
-        *p.add(0) &= !(0o4000 | 0o2000 | 0o10000 | 0o20);
-        *p.add(0) |= 0o60;
-        *p.add(3) &= !0o17;
-        *p.add(3) &= !(0o1000 | 0o40000000);
-        *p.add(1) = 1;
-        *p.add(2) = 0;
-    }
+    let p = termios_p as *mut u32;
+    *p.add(0) &= !(0o1 | 0o2 | 0o10 | 0o40 | 0o100 | 0o200 | 0o400 | 0o2000);
+    *p.add(1) &= !0o1;
+    *p.add(3) &= !(0o10 | 0o100 | 0o2 | 0o1 | 0o100000);
+    *p.add(2) &= !(0o60 | 0o400);
+    *p.add(2) |= 0o60;
+    let cc = (termios_p as *mut u8).add(17);
+    *cc.add(6) = 1; // VMIN
+    *cc.add(5) = 0; // VTIME
 }
 
 // ============================================================
@@ -2488,8 +2522,8 @@ pub unsafe extern "C" fn __iswxdigit_l(c: u32, _loc: *mut core::ffi::c_void) -> 
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn __iswctype_l(c: u32, ctype: u32, _loc: *mut core::ffi::c_void) -> i32 {
-    crate::iswctype(c as wint_t, ctype as wctype_t)
+pub unsafe extern "C" fn __iswctype_l(c: u32, ctype: wctype_t, _loc: *mut core::ffi::c_void) -> i32 {
+    crate::iswctype(c as wint_t, ctype)
 }
 
 #[no_mangle]
@@ -2503,8 +2537,8 @@ pub unsafe extern "C" fn __towupper_l(c: u32, _loc: *mut core::ffi::c_void) -> u
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn __towctrans_l(c: u32, _trans: u32, _loc: *mut core::ffi::c_void) -> u32 {
-    c
+pub unsafe extern "C" fn __towctrans_l(c: u32, trans: wctrans_t, _loc: *mut core::ffi::c_void) -> u32 {
+    crate::towctrans(c, trans)
 }
 
 // ============================================================

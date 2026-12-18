@@ -71,7 +71,7 @@ pub unsafe extern "C" fn delete_module(name: *const core::ffi::c_char, flags: u3
 
 #[no_mangle]
 pub unsafe extern "C" fn __duplocale(loc: *mut core::ffi::c_void) -> *mut core::ffi::c_void {
-    loc
+    duplocale(loc as locale_t) as *mut core::ffi::c_void
 }
 
 #[no_mangle]
@@ -110,8 +110,8 @@ pub unsafe extern "C" fn fgetws(ws: *mut u32, n: i32, f: *mut core::ffi::c_void)
     let _lock = crate::file_lock(f as *mut FILE);
     let mut i = 0;
     while i < n - 1 {
-        let c = getwc(f as *mut core::ffi::c_void);
-        if c == 0 { break; }
+        let c = crate::fgetwc(f as *mut FILE);
+        if c == WEOF { break; }
         *ws.add(i as usize) = c;
         i += 1;
         if c == '\n' as u32 { break; }
@@ -226,23 +226,29 @@ pub unsafe extern "C" fn getpass(prompt: *const core::ffi::c_char) -> *mut core:
 pub unsafe extern "C" fn getsubopt(optionp: *mut *mut core::ffi::c_char, tokens: *const *const core::ffi::c_char, valuep: *mut *mut core::ffi::c_char) -> i32 {
     let s = *optionp;
     if s.is_null() { return -1; }
-    // Find end of suboption
+    if !valuep.is_null() { *valuep = core::ptr::null_mut(); }
     let mut end = s;
-    while *end != 0 && *end != ',' as c_char && *end != '=' as c_char { end = end.add(1); }
-    let eq = *end == '=' as c_char;
-    if eq { *end = 0; *valuep = end.add(1); }
-    // Find matching token
+    while *end != 0 && *end != ',' as c_char { end = end.add(1); }
+    if *end == ',' as c_char {
+        *end = 0;
+        *optionp = end.add(1);
+    } else {
+        *optionp = end;
+    }
     let mut i = 0;
     loop {
         let tok = *tokens.add(i);
         if tok.is_null() { break; }
-        if crate::strcmp(s as *const u8, tok as *const u8) == 0 {
-            // Skip to next option
-    while *end != 0 && *end != ',' as c_char { end = end.add(1); }
-            if *end == ',' as c_char { end = end.add(1); }
-            *optionp = end;
+        let l = crate::strlen(tok);
+        if crate::strncmp(s as *const u8, tok as *const u8, l) != 0 {
+            i += 1;
+            continue;
+        }
+        if *s.add(l) == b'=' as c_char {
+            if !valuep.is_null() { *valuep = s.add(l + 1); }
             return i as i32;
         }
+        if *s.add(l) == 0 { return i as i32; }
         i += 1;
     }
     -1
@@ -705,7 +711,7 @@ pub unsafe extern "C" fn lchmod(path: *const core::ffi::c_char, mode: u32) -> i3
 
 #[no_mangle]
 pub unsafe extern "C" fn lutimes(filename: *const core::ffi::c_char, times: *const core::ffi::c_void) -> i32 {
-    utimensat(AT_FDCWD, filename, times as *const timespec, AT_SYMLINK_NOFOLLOW)
+    utimes_common(AT_FDCWD, filename, times, AT_SYMLINK_NOFOLLOW)
 }
 
 #[no_mangle]

@@ -15,10 +15,20 @@ extern "C" {
 
 #ifndef WNOHANG
 #define WNOHANG   1
+#endif
+#ifndef WUNTRACED
 #define WUNTRACED 2
+#endif
+#ifndef WSTOPPED
 #define WSTOPPED  2
+#endif
+#ifndef WEXITED
 #define WEXITED   4
+#endif
+#ifndef WCONTINUED
 #define WCONTINUED 8
+#endif
+#ifndef WNOWAIT
 #define WNOWAIT   0x1000000
 #endif
 
@@ -41,6 +51,8 @@ typedef enum {
 
 pid_t wait(int *);
 pid_t waitpid(pid_t, int *, int);
+pid_t wait3(int *, int, struct rusage *);
+pid_t wait4(pid_t, int *, int, struct rusage *);
 int waitid(idtype_t, id_t, siginfo_t *, int);
 
 #ifdef __cplusplus

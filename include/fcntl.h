@@ -26,6 +26,7 @@ int fcntl(int, int, ...);
 
 int posix_fadvise(int, off_t, off_t, int);
 int posix_fallocate(int, off_t, off_t);
+int fallocate(int, int, off_t, off_t);
 
 ssize_t readahead(int, off_t, size_t);
 
@@ -147,6 +148,9 @@ int lockf(int, int, off_t);
 #define SYNC_FILE_RANGE_WRITE       2
 #define SYNC_FILE_RANGE_WAIT_AFTER  4
 int sync_file_range(int, off_t, off_t, unsigned);
+ssize_t splice(int, off_t *, int, off_t *, size_t, unsigned);
+ssize_t tee(int, int, size_t, unsigned);
+ssize_t vmsplice(int, const void *, size_t, unsigned);
 #endif
 
 #ifdef __cplusplus

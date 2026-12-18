@@ -9,16 +9,25 @@
 // C11 thread types
 pub type thrd_start_t = Option<unsafe extern "C" fn(arg: *mut core::ffi::c_void) -> i32>;
 
-// C11 threads: thin wrappers around the pthread implementation.
+const THRD_SUCCESS: i32 = 0;
+const THRD_BUSY: i32 = 1;
+const THRD_ERROR: i32 = 2;
+const THRD_NOMEM: i32 = 3;
+const THRD_TIMEDOUT: i32 = 4;
+
+// C11 threads: thin wrappers around the pthread implementation.  Return
+// values follow the C11 thrd_* enums (musl maps pthread errors the same way).
 #[no_mangle]
 pub unsafe extern "C" fn thrd_create(thr: *mut usize, func: thrd_start_t, arg: *mut core::ffi::c_void) -> i32 {
     let mut thread: u64 = 0;
     let r = pthread_create(&mut thread, core::ptr::null(), core::mem::transmute(func), arg);
     if r == 0 {
         *thr = thread as usize;
-        0 // thrd_success
+        THRD_SUCCESS
+    } else if r == EAGAIN || r == ENOMEM {
+        THRD_NOMEM
     } else {
-        -1 // thrd_nomem
+        THRD_ERROR
     }
 }
 
@@ -28,9 +37,9 @@ pub unsafe extern "C" fn thrd_join(thr: usize, res: *mut i32) -> i32 {
     let r = pthread_join(thr as u64, &mut retval);
     if r == 0 {
         if !res.is_null() { *res = retval as i32; }
-        0
+        THRD_SUCCESS
     } else {
-        -1
+        THRD_ERROR
     }
 }
 
@@ -42,7 +51,7 @@ pub unsafe extern "C" fn thrd_exit(res: i32) {
 #[no_mangle]
 pub unsafe extern "C" fn thrd_detach(thr: usize) -> i32 {
     let r = pthread_detach(thr as u64);
-    if r == 0 { 0 } else { -1 }
+    if r == 0 { THRD_SUCCESS } else { THRD_ERROR }
 }
 
 #[no_mangle]
@@ -57,7 +66,14 @@ pub unsafe extern "C" fn thrd_equal(thr1: usize, thr2: usize) -> i32 {
 
 #[no_mangle]
 pub unsafe extern "C" fn thrd_sleep(duration: *const core::ffi::c_void, remaining: *mut core::ffi::c_void) -> i32 {
-    nanosleep(duration as *const timespec, remaining as *mut timespec)
+    let r = nanosleep(duration as *const timespec, remaining as *mut timespec);
+    if r == 0 {
+        0
+    } else if ERRNO!() == EINTR {
+        -1
+    } else {
+        -2
+    }
 }
 
 #[no_mangle]
@@ -67,27 +83,41 @@ pub unsafe extern "C" fn thrd_yield() {
 
 // Mutex
 #[no_mangle]
-pub unsafe extern "C" fn mtx_init(mtx: *mut usize, _mtx_type: i32) -> i32 {
-    let r = pthread_mutex_init(mtx as *mut pthread_mutex_t, core::ptr::null());
-    if r == 0 { 0 } else { -1 }
+pub unsafe extern "C" fn mtx_init(mtx: *mut usize, type_: i32) -> i32 {
+    let mut attr: pthread_mutexattr_t = core::mem::zeroed();
+    let mut r = pthread_mutexattr_init(&mut attr);
+    if r == 0 && (type_ & 1) != 0 { // mtx_recursive
+        r = pthread_mutexattr_settype(&mut attr, PTHREAD_MUTEX_RECURSIVE);
+    }
+    if r == 0 {
+        r = pthread_mutex_init(mtx as *mut pthread_mutex_t, &attr);
+    }
+    pthread_mutexattr_destroy(&mut attr);
+    if r == 0 { THRD_SUCCESS } else { THRD_ERROR }
 }
 
 #[no_mangle]
 pub unsafe extern "C" fn mtx_lock(mtx: *mut usize) -> i32 {
     let r = pthread_mutex_lock(mtx as *mut pthread_mutex_t);
-    if r == 0 { 0 } else { -1 }
+    if r == 0 { THRD_SUCCESS } else { THRD_ERROR }
 }
 
 #[no_mangle]
 pub unsafe extern "C" fn mtx_trylock(mtx: *mut usize) -> i32 {
     let r = pthread_mutex_trylock(mtx as *mut pthread_mutex_t);
-    if r == 0 { 0 } else { -1 }
+    if r == 0 {
+        THRD_SUCCESS
+    } else if r == EBUSY {
+        THRD_BUSY
+    } else {
+        THRD_ERROR
+    }
 }
 
 #[no_mangle]
 pub unsafe extern "C" fn mtx_unlock(mtx: *mut usize) -> i32 {
     let r = pthread_mutex_unlock(mtx as *mut pthread_mutex_t);
-    if r == 0 { 0 } else { -1 }
+    if r == 0 { THRD_SUCCESS } else { THRD_ERROR }
 }
 
 #[no_mangle]
@@ -98,38 +128,50 @@ pub unsafe extern "C" fn mtx_destroy(mtx: *mut usize) {
 #[no_mangle]
 pub unsafe extern "C" fn mtx_timedlock(mtx: *mut usize, ts: *const core::ffi::c_void) -> i32 {
     let r = pthread_mutex_timedlock(mtx as *mut pthread_mutex_t, ts as *const timespec);
-    if r == 0 { 0 } else { -1 }
+    if r == 0 {
+        THRD_SUCCESS
+    } else if r == ETIMEDOUT {
+        THRD_TIMEDOUT
+    } else {
+        THRD_ERROR
+    }
 }
 
 // Condition variable
 #[no_mangle]
 pub unsafe extern "C" fn cnd_init(cnd: *mut usize) -> i32 {
     let r = pthread_cond_init(cnd as *mut pthread_cond_t, core::ptr::null());
-    if r == 0 { 0 } else { -1 }
+    if r == 0 { THRD_SUCCESS } else { THRD_ERROR }
 }
 
 #[no_mangle]
 pub unsafe extern "C" fn cnd_signal(cnd: *mut usize) -> i32 {
     let r = pthread_cond_signal(cnd as *mut pthread_cond_t);
-    if r == 0 { 0 } else { -1 }
+    if r == 0 { THRD_SUCCESS } else { THRD_ERROR }
 }
 
 #[no_mangle]
 pub unsafe extern "C" fn cnd_broadcast(cnd: *mut usize) -> i32 {
     let r = pthread_cond_broadcast(cnd as *mut pthread_cond_t);
-    if r == 0 { 0 } else { -1 }
+    if r == 0 { THRD_SUCCESS } else { THRD_ERROR }
 }
 
 #[no_mangle]
 pub unsafe extern "C" fn cnd_wait(cnd: *mut usize, mtx: *mut usize) -> i32 {
     let r = pthread_cond_wait(cnd as *mut pthread_cond_t, mtx as *mut pthread_mutex_t);
-    if r == 0 { 0 } else { -1 }
+    if r == 0 { THRD_SUCCESS } else { THRD_ERROR }
 }
 
 #[no_mangle]
 pub unsafe extern "C" fn cnd_timedwait(cnd: *mut usize, mtx: *mut usize, ts: *const core::ffi::c_void) -> i32 {
     let r = pthread_cond_timedwait(cnd as *mut pthread_cond_t, mtx as *mut pthread_mutex_t, ts as *const timespec);
-    if r == 0 { 0 } else { -1 }
+    if r == 0 {
+        THRD_SUCCESS
+    } else if r == ETIMEDOUT {
+        THRD_TIMEDOUT
+    } else {
+        THRD_ERROR
+    }
 }
 
 #[no_mangle]
@@ -141,7 +183,7 @@ pub unsafe extern "C" fn cnd_destroy(cnd: *mut usize) {
 #[no_mangle]
 pub unsafe extern "C" fn tss_create(key: *mut u32, dtor: Option<unsafe extern "C" fn(*mut core::ffi::c_void)>) -> i32 {
     let r = pthread_key_create(key, dtor);
-    if r == 0 { 0 } else { -1 }
+    if r == 0 { THRD_SUCCESS } else { THRD_ERROR }
 }
 
 #[no_mangle]
@@ -152,7 +194,7 @@ pub unsafe extern "C" fn tss_delete(key: u32) {
 #[no_mangle]
 pub unsafe extern "C" fn tss_set(key: u32, val: *mut core::ffi::c_void) -> i32 {
     let r = pthread_setspecific(key, val);
-    if r == 0 { 0 } else { -1 }
+    if r == 0 { THRD_SUCCESS } else { THRD_ERROR }
 }
 
 #[no_mangle]
@@ -743,12 +785,18 @@ pub unsafe extern "C" fn mq_setattr(
 
 #[no_mangle]
 pub unsafe extern "C" fn pthread_getaffinity_np(thread: usize, cpusetsize: usize, cpuset: *mut u8) -> i32 {
-    sched_getaffinity(thread as i32, cpusetsize, cpuset)
+    if thread == 0 { return EINVAL; }
+    let slot = thread as *mut Thread;
+    let r = sched_getaffinity((*slot).tid, cpusetsize, cpuset);
+    if r == 0 { 0 } else { ERRNO!() }
 }
 
 #[no_mangle]
 pub unsafe extern "C" fn pthread_setaffinity_np(thread: usize, cpusetsize: usize, cpuset: *const u8) -> i32 {
-    sched_setaffinity(thread as i32, cpusetsize, cpuset)
+    if thread == 0 { return EINVAL; }
+    let slot = thread as *mut Thread;
+    let r = sched_setaffinity((*slot).tid, cpusetsize, cpuset);
+    if r == 0 { 0 } else { ERRNO!() }
 }
 
 // ============================================================

@@ -164,6 +164,7 @@ pub unsafe extern "C" fn pow10f(x: f32) -> f32 {
     libm::powf(10.0, x)
 }
 
+#[cfg(not(target_arch = "x86_64"))]
 #[no_mangle]
 pub unsafe extern "C" fn pow10l(x: f64) -> f64 {
     libm::pow(10.0, x)

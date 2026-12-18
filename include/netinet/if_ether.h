@@ -5,7 +5,6 @@
 #define _KEEL_NETINET_IF_ETHER_H
 #include <stdint.h>
 #include <sys/types.h>
-#include <net/ethernet.h>
 #include <net/if_arp.h>
 
 /* musl 1.2.6 compatibility macros */
@@ -119,4 +118,5 @@
 #define arp_op ea_hdr.ar_op
 #define arp_pln ea_hdr.ar_pln
 #define arp_pro ea_hdr.ar_pro
+#include <net/ethernet.h>
 #endif

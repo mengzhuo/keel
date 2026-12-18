@@ -140,6 +140,7 @@ mod x86_ld80 {
     ld80_unary!(rintl, rint);
     ld80_unary!(tgammal, tgamma);
     ld80_unary!(exp10l, exp10);
+    ld80_unary!(pow10l, pow10);
 
     ld80_binary!(hypotl, hypot);
     ld80_binary!(powl, pow);

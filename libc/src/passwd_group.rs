@@ -314,11 +314,12 @@ pub unsafe extern "C" fn fgetpwent(f: *mut FILE) -> *mut Passwd {
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn putpwent(f: *mut FILE, p: *const Passwd) -> c_int {
+pub unsafe extern "C" fn putpwent(p: *const Passwd, f: *mut FILE) -> c_int {
     if f.is_null() || p.is_null() { return -1; }
-    crate::fprintf(f, b"%s:%s:%u:%u:%s:%s:%s\n\0".as_ptr() as *const c_char,
+    let r = crate::fprintf(f, b"%s:%s:%u:%u:%s:%s:%s\n\0".as_ptr() as *const c_char,
         (*p).pw_name, (*p).pw_passwd, (*p).pw_uid, (*p).pw_gid,
-        (*p).pw_gecos, (*p).pw_dir, (*p).pw_shell)
+        (*p).pw_gecos, (*p).pw_dir, (*p).pw_shell);
+    if r < 0 { -1 } else { 0 }
 }
 
 unsafe fn scan_group(mut matches: impl FnMut(*const Group) -> bool) -> *mut Group {
@@ -518,18 +519,19 @@ pub unsafe extern "C" fn fgetgrent(f: *mut FILE) -> *mut Group {
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn putgrent(f: *mut FILE, g: *const Group) -> c_int {
+pub unsafe extern "C" fn putgrent(g: *const Group, f: *mut FILE) -> c_int {
     if f.is_null() || g.is_null() { return -1; }
-    crate::fprintf(f, b"%s:%s:%u:\0".as_ptr() as *const c_char, (*g).gr_name, (*g).gr_passwd, (*g).gr_gid);
-    if !(*g).gr_mem.is_null() {
+    let mut r = crate::fprintf(f, b"%s:%s:%u:\0".as_ptr() as *const c_char, (*g).gr_name, (*g).gr_passwd, (*g).gr_gid);
+    if r >= 0 && !(*g).gr_mem.is_null() {
         let mut i = 0;
         while !(*(*g).gr_mem.add(i)).is_null() {
-            if i > 0 { crate::fputc(b',' as c_int, f); }
-            crate::fputs(*(*g).gr_mem.add(i), f);
+            if i > 0 { r = crate::fputc(b',' as c_int, f); }
+            if r >= 0 { r = crate::fputs(*(*g).gr_mem.add(i), f); }
+            if r < 0 { break; }
             i += 1;
         }
     }
-    crate::fputc(b'\n' as c_int, f);
-    0
+    if r >= 0 { r = crate::fputc(b'\n' as c_int, f); }
+    if r < 0 { -1 } else { 0 }
 }
 

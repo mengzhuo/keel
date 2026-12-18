@@ -5,6 +5,8 @@
 #include <errno.h>
 #include <string.h>
 #include "sys/statvfs.h"
+#include <fcntl.h>
+#include <unistd.h>
 
 int main(void) {
     struct statvfs buf;
@@ -47,6 +49,17 @@ int main(void) {
     if (buf.f_namemax == 0 || buf.f_namemax > (1U << 28)) {
         fprintf(stderr, "f_namemax bogus: %lu\n", (unsigned long)buf.f_namemax);
         return 8;
+    }
+
+    int fd = open("/", O_RDONLY | O_DIRECTORY);
+    if (fd >= 0) {
+        struct statvfs fbuf;
+        if (fstatvfs(fd, &fbuf) != 0 || fbuf.f_bsize == 0) {
+            fprintf(stderr, "fstatvfs failed\n");
+            close(fd);
+            return 9;
+        }
+        close(fd);
     }
 
     puts("statvfs ok");

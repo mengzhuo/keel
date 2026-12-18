@@ -175,9 +175,10 @@ pub unsafe extern "C" fn getspnam_r(name: *const c_char, sp: *mut Spwd, buf: *mu
 #[no_mangle]
 pub unsafe extern "C" fn putspent(sp: *const Spwd, f: *mut FILE) -> c_int {
     if sp.is_null() || f.is_null() { return -1; }
-    crate::fprintf(f, b"%s:%s:%ld:%ld:%ld:%ld:%ld:%ld:%lu\\n\0".as_ptr() as *const c_char,
+    let r = crate::fprintf(f, b"%s:%s:%ld:%ld:%ld:%ld:%ld:%ld:%lu\n\0".as_ptr() as *const c_char,
         (*sp).sp_namp, (*sp).sp_pwdp, (*sp).sp_lstchg, (*sp).sp_min, (*sp).sp_max,
-        (*sp).sp_warn, (*sp).sp_inact, (*sp).sp_expire, (*sp).sp_flag)
+        (*sp).sp_warn, (*sp).sp_inact, (*sp).sp_expire, (*sp).sp_flag);
+    if r < 0 { -1 } else { 0 }
 }
 
 #[no_mangle]

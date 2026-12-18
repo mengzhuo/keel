@@ -30,6 +30,20 @@ pub unsafe extern "C" fn setjmp(env: *mut c_ulong) -> c_int {
 }
 
 #[no_mangle]
+#[unsafe(naked)]
+#[cfg(target_arch = "x86_64")]
+pub unsafe extern "C" fn _setjmp(_env: *mut c_ulong) -> c_int {
+    core::arch::naked_asm!("jmp setjmp");
+}
+
+#[no_mangle]
+#[unsafe(naked)]
+#[cfg(target_arch = "x86_64")]
+pub unsafe extern "C" fn __setjmp(_env: *mut c_ulong) -> c_int {
+    core::arch::naked_asm!("jmp setjmp");
+}
+
+#[no_mangle]
 #[inline(never)]
 #[cfg(target_arch = "x86_64")]
 pub unsafe extern "C" fn longjmp(env: *const c_ulong, val: c_int) -> ! {
@@ -70,6 +84,20 @@ pub unsafe extern "C" fn setjmp(env: *mut c_ulong) -> c_int {
         "mov x0, #0",
         "ret",
     );
+}
+
+#[no_mangle]
+#[unsafe(naked)]
+#[cfg(target_arch = "aarch64")]
+pub unsafe extern "C" fn _setjmp(_env: *mut c_ulong) -> c_int {
+    core::arch::naked_asm!("b setjmp");
+}
+
+#[no_mangle]
+#[unsafe(naked)]
+#[cfg(target_arch = "aarch64")]
+pub unsafe extern "C" fn __setjmp(_env: *mut c_ulong) -> c_int {
+    core::arch::naked_asm!("b setjmp");
 }
 
 #[no_mangle]
@@ -120,6 +148,20 @@ pub unsafe extern "C" fn setjmp(env: *mut c_ulong) -> c_int {
         "li a0, 0",
         "ret",
     );
+}
+
+#[no_mangle]
+#[unsafe(naked)]
+#[cfg(target_arch = "riscv64")]
+pub unsafe extern "C" fn _setjmp(_env: *mut c_ulong) -> c_int {
+    core::arch::naked_asm!("tail setjmp");
+}
+
+#[no_mangle]
+#[unsafe(naked)]
+#[cfg(target_arch = "riscv64")]
+pub unsafe extern "C" fn __setjmp(_env: *mut c_ulong) -> c_int {
+    core::arch::naked_asm!("tail setjmp");
 }
 
 #[no_mangle]

@@ -78,6 +78,7 @@ int main(void)
     siginfo_t si;
     if (sigwaitinfo(&set, &si) != SIGUSR1 || si.si_code != SI_TIMER) return 10;
     if (timer_gettime(t2, &its) != 0) return 11;
+    if (timer_getoverrun(t2) < 0) return 13;
     if (timer_delete(t2) != 0) return 12;
     sigprocmask(SIG_SETMASK, &old, NULL);
     puts("timer ok");

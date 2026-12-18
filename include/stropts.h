@@ -4,6 +4,7 @@
 #ifndef _KEEL_STROPTS_H
 #define _KEEL_STROPTS_H
 #include <sys/ioctl.h>
+int isastream(int);
 #define __SID ('S' << 8)
 #define I_PUSH (__SID | 2)
 #define I_POP  (__SID | 3)

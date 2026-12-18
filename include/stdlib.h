@@ -128,6 +128,10 @@ char *mktemp(char *);
 int mkostemp(char *, int);
 int mkostemps(char *, int, int);
 int getsubopt(char **, char *const *, char **);
+char *l64a(long);
+long a64l(const char *);
+void *reallocarray(void *, size_t, size_t);
+char *secure_getenv(const char *);
 char *realpath(const char *, char *);
 int posix_openpt(int);
 int grantpt(int);
@@ -139,6 +143,7 @@ int ptsname_r(int, char *, size_t);
 char *ecvt(double, int, int *, int *);
 char *fcvt(double, int, int *, int *);
 char *gcvt(double, int, char *);
+int getloadavg(double *, int);
 #endif
 
 #ifdef __cplusplus

@@ -405,4 +405,5 @@ int ns_name_uncompress(const unsigned char *, const unsigned char *, const unsig
 #define __LITTLE_ENDIAN 1234
 #define __BYTE_ORDER 1234
 #define __BIG_ENDIAN 4321
+int dn_comp(const char *, unsigned char *, int, unsigned char **, unsigned char **);
 #endif

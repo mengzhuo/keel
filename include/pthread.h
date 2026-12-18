@@ -192,6 +192,10 @@ int pthread_sigmask(int how, const sigset_t *set, sigset_t *oldset);
 int pthread_kill(pthread_t thread, int sig);
 
 int pthread_getcpuclockid(pthread_t thread, clockid_t *clock_id);
+#ifdef _GNU_SOURCE
+int pthread_getaffinity_np(pthread_t, size_t, struct cpu_set_t *);
+int pthread_setaffinity_np(pthread_t, size_t, const struct cpu_set_t *);
+#endif
 
 struct __ptcb {
 	void (*__f)(void *);
@@ -208,6 +212,8 @@ void _pthread_cleanup_pop(struct __ptcb *, int);
 
 int pthread_getattr_np(pthread_t, pthread_attr_t *);
 int pthread_getattr_default_np(pthread_attr_t *);
+int pthread_getconcurrency(void);
+int pthread_setconcurrency(int);
 int pthread_setattr_default_np(const pthread_attr_t *);
 int pthread_getname_np(pthread_t, char *, size_t);
 int pthread_setname_np(pthread_t, const char *);

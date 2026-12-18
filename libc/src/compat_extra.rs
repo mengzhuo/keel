@@ -547,15 +547,20 @@ pub unsafe extern "C" fn pthread_getname_np(thread: PthreadT, name: *mut c_char,
 pub unsafe extern "C" fn pthread_getschedparam(thread: PthreadT, policy: *mut c_int, param: *mut sched_param) -> c_int {
     if thread == 0 || policy.is_null() || param.is_null() { return EINVAL; }
     let tid = (*(thread as *mut Thread)).tid;
-    *policy = crate::sched_getscheduler(tid);
-    crate::sched_getparam(tid, param as *mut c_void)
+    let pol = crate::sched_getscheduler(tid);
+    if pol < 0 { return ERRNO!(); }
+    *policy = pol;
+    let r = crate::sched_getparam(tid, param as *mut c_void);
+    if r < 0 { return ERRNO!(); }
+    0
 }
 
 #[no_mangle]
 pub unsafe extern "C" fn pthread_setschedparam(thread: PthreadT, policy: c_int, param: *const sched_param) -> c_int {
     if thread == 0 || param.is_null() { return EINVAL; }
     let tid = (*(thread as *mut Thread)).tid;
-    crate::sched_setscheduler(tid, policy, param as *const c_void)
+    let r = crate::sched_setscheduler(tid, policy, param as *const c_void);
+    if r < 0 { ERRNO!() } else { 0 }
 }
 
 #[no_mangle]
@@ -563,7 +568,8 @@ pub unsafe extern "C" fn pthread_setschedprio(thread: PthreadT, prio: c_int) -> 
     if thread == 0 { return EINVAL; }
     let tid = (*(thread as *mut Thread)).tid;
     let p = sched_param { sched_priority: prio };
-    crate::sched_setparam(tid, &p as *const sched_param as *const c_void)
+    let r = crate::sched_setparam(tid, &p as *const sched_param as *const c_void);
+    if r < 0 { ERRNO!() } else { 0 }
 }
 
 #[no_mangle]

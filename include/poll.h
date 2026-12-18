@@ -4,6 +4,8 @@
 #ifndef _POLL_H
 #define _POLL_H
 #include <features.h>
+#include <time.h>
+#include <signal.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -32,6 +34,7 @@ struct pollfd {
 #define POLLRDHUP  0x2000
 
 int poll(struct pollfd *, nfds_t, int);
+int ppoll(struct pollfd *, nfds_t, const struct timespec *, const sigset_t *);
 
 #ifdef __cplusplus
 }

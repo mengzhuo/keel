@@ -163,15 +163,22 @@ pub unsafe extern "C" fn wcsftime(s: *mut u32, maxsize: usize, fmt: *const u32, 
     }
     let mut ws = 0usize;
     let mut p = 0usize;
-    while p < n && ws + 1 < maxsize {
+    while p < n {
+        if ws + 1 >= maxsize {
+            // The converted result does not fit (including the terminator).
+            crate::free(out as *mut c_void);
+            *s.add(core::cmp::min(ws, maxsize - 1)) = 0;
+            return 0;
+        }
         let mut wc: c_int = 0;
         let mut st2: c_uint = 0;
         let r = mbrtowc(&mut wc, out.add(p) as *const c_char, n - p, &mut st2);
-        if r == !0usize {
+        if r == !0usize || r == !1usize {
             crate::free(out as *mut c_void);
+            *s.add(ws) = 0;
             return 0;
         }
-        if r == 0 || r == !1usize { break; }
+        if r == 0 { break; }
         *s.add(ws) = wc as u32;
         ws += 1;
         p += r;

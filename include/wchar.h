@@ -163,6 +163,14 @@ wint_t putwchar(wchar_t);
 wchar_t *fgetws(wchar_t *, int, FILE *);
 int fputws(const wchar_t *, FILE *);
 wint_t ungetwc(wint_t, FILE *);
+wint_t fgetwc_unlocked(FILE *);
+wint_t getwc_unlocked(FILE *);
+wint_t getwchar_unlocked(void);
+wint_t fputwc_unlocked(wchar_t, FILE *);
+wint_t putwc_unlocked(wchar_t, FILE *);
+wint_t putwchar_unlocked(wchar_t);
+wchar_t *fgetws_unlocked(wchar_t *, int, FILE *);
+int fputws_unlocked(const wchar_t *, FILE *);
 
 size_t wcsftime(wchar_t *, size_t, const wchar_t *, const struct tm *);
 size_t wcsftime_l(wchar_t *, size_t, const wchar_t *, const struct tm *, locale_t);

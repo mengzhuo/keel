@@ -530,6 +530,14 @@ pub unsafe extern "C" fn freopen(
         } else {
             (*f).flags = ((*f).flags & !F_NORD) | F_NOWR;
         }
+        (*f).rpos = core::ptr::null_mut();
+        (*f).rend = core::ptr::null_mut();
+        (*f).wpos = core::ptr::null_mut();
+        (*f).wbase = core::ptr::null_mut();
+        (*f).wend = core::ptr::null_mut();
+        (*f).ungotten_count = 0;
+        (*f)._eof = 0;
+        (*f)._err = 0;
         return f;
     }
     let new_f = fopen(filename, mode);
@@ -553,6 +561,11 @@ pub unsafe extern "C" fn freopen(
     (*f).wbase = core::ptr::null_mut();
     (*f).wend = core::ptr::null_mut();
     (*f).lbf = (*new_f).lbf;
+    (*f).mode = (*new_f).mode;
+    (*f).ungotten_count = 0;
+    (*f).off = 0;
+    (*f)._eof = 0;
+    (*f)._err = 0;
     (*f).pipe_pid = 0;
     ofl_remove_locked(new_f);
     free(new_f as *mut c_void);

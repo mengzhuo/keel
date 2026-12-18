@@ -1,17 +1,18 @@
 # Copyright (c) 2026 Meng Zhuo
 # SPDX-License-Identifier: BSD-3-Clause
 
-# Function coverage for the Alpine workload matrix.  This is deliberately
+# Function coverage for the Alpine workload matrix, the upstream libc-test
+# suites and the repository integration fixtures.  This is deliberately
 # separate from ci.yml: the instrumented libc is slower, and the workload set
 # is expected to grow.  Run it manually or weekly, then use the report to
 # refresh scripts/workloads/coverage-allowlist.txt.
 #
 # workloads-prepare.yml builds the normal release libc.so used by ci.yml and
 # an instrumented libc-cov.so used here.  Each matrix job runs one workload
-# once under keel, collecting one profraw file per process; a separate
-# libc-test job runs the API/math/regression suites under the same library.
-# The report job merges them and compares the covered functions with
-# libc.so's exports.
+# once under keel, collecting one profraw file per process; separate
+# libc-test and fixtures jobs run the upstream API/math/regression suites and
+# the repository C fixtures under the same library.  The report job merges
+# them and compares the covered functions with libc.so's exports.
 
 name: Workload coverage
 
@@ -142,11 +143,59 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
 
+  # The repository fixtures exercise compatibility APIs that neither the
+  # workload programs nor libc-test reach.  They are compiled by the normal
+  # cargo build, then run with the instrumented libc in place of the debug
+  # build so every fixture process writes profraw data for the merged report.
+  fixtures:
+    name: fixtures
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install stable Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install musl-tools
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+
+      - name: Download instrumented libc
+        uses: actions/download-artifact@v8
+        with:
+          name: workload-rootfs
+          path: ${{ runner.temp }}/workload
+
+      - name: Build workspace
+        run: cargo build --workspace
+
+      - name: Run fixture suite under the instrumented libc
+        run: |
+          set -o pipefail
+          mkdir -p "$RUNNER_TEMP/fixtures-cov"
+          touch /tmp/keel-ci-seed
+          cp "$RUNNER_TEMP/workload/libc-cov.so" target/debug/libc.so
+          LIBC_TEST_DIR=/nonexistent \
+          LLVM_PROFILE_FILE="$RUNNER_TEMP/fixtures-cov/%p-%m.profraw" \
+            cargo test --workspace --no-fail-fast 2>&1 \
+            | tee "$RUNNER_TEMP/fixtures-cov/run.log"
+
+      - name: Upload profraw
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage-fixtures
+          path: ${{ runner.temp }}/fixtures-cov/
+          if-no-files-found: warn
+          retention-days: 7
+
   report:
     name: report
     needs:
       - coverage
       - libc-test
+      - fixtures
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 20

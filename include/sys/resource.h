@@ -78,6 +78,7 @@ int getrusage(int, struct rusage *);
 
 int getpriority(int, id_t);
 int setpriority(int, id_t, int);
+int prlimit(pid_t, int, const struct rlimit *, struct rlimit *);
 
 #ifdef __cplusplus
 }
