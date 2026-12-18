@@ -65,7 +65,10 @@ jobs:
         run: |
           cargo build --release -p keel-libc \
             --target x86_64-unknown-linux-gnu --features coverage
-          cp "$CARGO_TARGET_DIR/x86_64-unknown-linux-gnu/release/libc.so" \
+          # setup-rootfs.sh above runs under sudo, so the workload directory
+          # is root-owned; install the instrumented libc as root too.
+          sudo install -m 755 \
+            "$CARGO_TARGET_DIR/x86_64-unknown-linux-gnu/release/libc.so" \
             "$RUNNER_TEMP/workload/libc-cov.so"
 
       - name: Package rootfs
